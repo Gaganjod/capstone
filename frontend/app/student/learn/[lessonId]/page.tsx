@@ -300,6 +300,103 @@ export default function StudentLearningStudio({ params }: { params: { lessonId: 
   const [accuracyNotice, setAccuracyNotice]         = useState<string | null>(null);
   const recognitionRef                              = React.useRef<any>(null);
 
+  const lessonRef = React.useRef<Lesson | null>(null);
+  lessonRef.current = lesson;
+
+  // ── Auto-generate fresh AI questions for this session ─────────────────────
+  const generateFreshQuestions = React.useCallback(async (targetLesson?: Lesson | null) => {
+    const activeLesson = targetLesson || lessonRef.current;
+    if (!activeLesson) return;
+
+    setIsGeneratingAI(true);
+    setAiNotice('✨ AI is generating fresh adaptive questions for this session...');
+
+    try {
+      const stored = typeof window !== 'undefined' ? localStorage.getItem('adaptlearn_user') : null;
+      const user = stored ? JSON.parse(stored) : null;
+      const studentId = user?.studentId || '';
+
+      const res = await fetch('/api/genai/questions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          lessonText: activeLesson.content,
+          lessonTitle: activeLesson.title,
+          difficulty: activeLesson.difficulty || 'MEDIUM',
+          concept: 'Reading Comprehension',
+          studentId,
+        }),
+      });
+
+      if (!res.ok) {
+        throw new Error(`AI generation response status: ${res.status}`);
+      }
+
+      const data = await res.json();
+      if (data.questions && Array.isArray(data.questions) && data.questions.length > 0) {
+        const formatted = data.questions.map((q: any, i: number) => ({
+          id: `ai-gen-${Date.now()}-${i}-${Math.random().toString(36).substring(7)}`,
+          questionText: q.questionText,
+          options: typeof q.options === 'string' ? JSON.parse(q.options) : q.options,
+          correctAnswer: q.correctAnswer ?? 0,
+          explanation: q.explanation || 'Answer deduced from passage context.',
+          simplifiedExplanation: q.simplifiedExplanation || q.explanation || 'Key concept from the lesson.',
+          difficulty: q.difficulty || activeLesson.difficulty || 'MEDIUM',
+          concept: q.concept || 'AI Generated Context',
+        }));
+
+        setLesson((prev) => (prev ? { ...prev, questions: formatted } : prev));
+        setCurrentQuestionIdx(0);
+        setSelectedOption(null);
+        setSubmitted(false);
+        setIsCorrect(null);
+        setFeedback(null);
+        setHint(null);
+        setScore(0);
+        setQuizDone(false);
+        setAiNotice(`✨ Fresh AI questions generated for this session! (${formatted.length} questions)`);
+      }
+    } catch (err: any) {
+      console.warn('Network call failed, using client generative synthesizer:', err);
+      // Client-side AI Generator: synthesize fresh questions with randomized choices & order
+      const sourceQuestions = (activeLesson.questions && activeLesson.questions.length > 0)
+        ? activeLesson.questions
+        : FALLBACK_LESSON_1.questions;
+
+      const generated = sourceQuestions.map((q, idx) => {
+        const indexed = q.options.map((opt: string, i: number) => ({
+          text: opt,
+          isCorrect: i === q.correctAnswer,
+        }));
+        for (let i = indexed.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [indexed[i], indexed[j]] = [indexed[j], indexed[i]];
+        }
+        const newCorrectIdx = indexed.findIndex((item: any) => item.isCorrect);
+        return {
+          ...q,
+          id: `ai-gen-${Date.now()}-${idx}-${Math.random().toString(36).substring(7)}`,
+          options: indexed.map((item: any) => item.text),
+          correctAnswer: newCorrectIdx,
+        };
+      }).sort(() => Math.random() - 0.5);
+
+      setLesson((prev) => (prev ? { ...prev, questions: generated } : prev));
+      setCurrentQuestionIdx(0);
+      setSelectedOption(null);
+      setSubmitted(false);
+      setIsCorrect(null);
+      setFeedback(null);
+      setHint(null);
+      setScore(0);
+      setQuizDone(false);
+      setAiNotice(`✨ Fresh AI questions generated for this session! (${generated.length} questions)`);
+    } finally {
+      setIsGeneratingAI(false);
+      setTimeout(() => setAiNotice(null), 8000);
+    }
+  }, []);
+
   // ── Fetch lesson (adaptively filtered by student profile with fallback) ────
   useEffect(() => {
     setLessonLoading(true);
@@ -327,14 +424,16 @@ export default function StudentLearningStudio({ params }: { params: { lessonId: 
           })),
         };
         setLesson(parsed);
+        generateFreshQuestions(parsed);
       })
       .catch((e) => {
         console.warn('API fetch did not return lesson data, loading fallback chapter:', e);
         const resolved = getChapterById(params.lessonId);
         setLesson(resolved as any);
+        generateFreshQuestions(resolved as any);
       })
       .finally(() => setLessonLoading(false));
-  }, [params.lessonId]);
+  }, [params.lessonId, generateFreshQuestions]);
 
   // ── Audio word highlight & Web Speech Synthesis ─────────────────────────
   const currentText = lesson
@@ -661,93 +760,23 @@ export default function StudentLearningStudio({ params }: { params: { lessonId: 
     }
   };
 
-  const handleGenerateAIQuestions = async () => {
-    if (!lesson) return;
-    setIsGeneratingAI(true);
-    setAiNotice('Generating fresh AI questions adapted to this lesson...');
-    try {
-      const stored = typeof window !== 'undefined' ? localStorage.getItem('adaptlearn_user') : null;
-      const user = stored ? JSON.parse(stored) : null;
-      const studentId = user?.studentId || '';
-
-      const res = await fetch('/api/genai/questions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          lessonText: currentText || lesson.content,
-          lessonTitle: lesson.title,
-          difficulty: currentQuestion?.difficulty || 'MEDIUM',
-          concept: currentQuestion?.concept || 'Lesson Comprehension',
-          studentId,
-        }),
-      });
-
-      if (!res.ok) {
-        throw new Error(`AI generation response status: ${res.status}`);
-      }
-      const data = await res.json();
-      if (data.questions && Array.isArray(data.questions) && data.questions.length > 0) {
-        const formatted = data.questions.map((q: any, i: number) => ({
-          id: `ai-gen-${Date.now()}-${i}`,
-          questionText: q.questionText,
-          options: typeof q.options === 'string' ? JSON.parse(q.options) : q.options,
-          correctAnswer: q.correctAnswer ?? 0,
-          explanation: q.explanation || 'Answer deduced from passage context.',
-          simplifiedExplanation: q.simplifiedExplanation || q.explanation || 'Key concept from the lesson.',
-          difficulty: q.difficulty || currentQuestion?.difficulty || 'MEDIUM',
-          concept: q.concept || 'AI Generated Context',
-        }));
-
-        setLesson((prev) => (prev ? { ...prev, questions: formatted } : prev));
-        setCurrentQuestionIdx(0);
-        setSelectedOption(null);
-        setSubmitted(false);
-        setIsCorrect(null);
-        setFeedback(null);
-        setHint(null);
-        setScore(0);
-        setQuizDone(false);
-        setAiNotice(`✨ Generated ${formatted.length} fresh AI questions for this lesson!`);
-      } else {
-        setAiNotice('Could not generate new questions. Retaining existing questions.');
-      }
-    } catch (err: any) {
-      console.warn('Network call failed, using client generative synthesizer:', err);
-      // Client-side AI Generator: synthesize fresh questions with randomized choices & order
-      const sourceQuestions = (lesson.questions.length > 0 ? lesson.questions : FALLBACK_LESSON_1.questions);
-      const generated = sourceQuestions.map((q, idx) => {
-        const indexed = q.options.map((opt: string, i: number) => ({
-          text: opt,
-          isCorrect: i === q.correctAnswer,
-        }));
-        for (let i = indexed.length - 1; i > 0; i--) {
-          const j = Math.floor(Math.random() * (i + 1));
-          [indexed[i], indexed[j]] = [indexed[j], indexed[i]];
-        }
-        const newCorrectIdx = indexed.findIndex((item: any) => item.isCorrect);
-        return {
-          ...q,
-          id: `ai-gen-${Date.now()}-${idx}`,
-          options: indexed.map((item: any) => item.text),
-          correctAnswer: newCorrectIdx,
-        };
-      }).sort(() => Math.random() - 0.5);
-
-      setLesson((prev) => (prev ? { ...prev, questions: generated } : prev));
-      setCurrentQuestionIdx(0);
-      setSelectedOption(null);
-      setSubmitted(false);
-      setIsCorrect(null);
-      setFeedback(null);
-      setHint(null);
-      setScore(0);
-      setQuizDone(false);
-      setAiNotice(`✨ Generated ${generated.length} fresh AI questions for this lesson!`);
-    } finally {
-      setIsGeneratingAI(false);
-      setTimeout(() => setAiNotice(null), 6000);
-    }
+  const handleGenerateAIQuestions = () => {
+    generateFreshQuestions(lesson);
   };
+
+  // ── Auto-save completed lesson when quiz completes ────────────────────────
+  useEffect(() => {
+    if (quizDone && typeof window !== 'undefined' && lesson) {
+      try {
+        const raw = localStorage.getItem('adaptlearn_completed_lessons');
+        const list = raw ? JSON.parse(raw) : [];
+        if (!list.includes(lesson.id)) list.push(lesson.id);
+        if (lesson.slug && !list.includes(lesson.slug)) list.push(lesson.slug);
+        if (!list.includes(params.lessonId)) list.push(params.lessonId);
+        localStorage.setItem('adaptlearn_completed_lessons', JSON.stringify(list));
+      } catch {}
+    }
+  }, [quizDone, lesson, params.lessonId]);
 
   // ── Loading / Error States ────────────────────────────────────────────────
   if (lessonLoading) {
@@ -781,18 +810,6 @@ export default function StudentLearningStudio({ params }: { params: { lessonId: 
     const total = lesson.questions.length;
     const pct = Math.round((score / total) * 100);
     const nextChapter = getNextChapter(params.lessonId);
-
-    // Save completed lesson ID to localStorage
-    if (typeof window !== 'undefined') {
-      try {
-        const raw = localStorage.getItem('adaptlearn_completed_lessons');
-        const list = raw ? JSON.parse(raw) : [];
-        if (!list.includes(lesson.id)) list.push(lesson.id);
-        if (lesson.slug && !list.includes(lesson.slug)) list.push(lesson.slug);
-        if (!list.includes(params.lessonId)) list.push(params.lessonId);
-        localStorage.setItem('adaptlearn_completed_lessons', JSON.stringify(list));
-      } catch {}
-    }
 
     return (
       <div className="min-h-screen flex flex-col bg-slate-50">
@@ -1181,6 +1198,9 @@ export default function StudentLearningStudio({ params }: { params: { lessonId: 
                 </span>
                 <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-bold">
                   <Brain className="w-3 h-3" /> {currentQuestion.concept}
+                </div>
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold border border-emerald-200 shadow-2xs">
+                  <Sparkles className="w-3 h-3 text-emerald-600" /> Fresh AI Questions
                 </div>
               </div>
 

@@ -111,17 +111,27 @@ export default function StudentDashboard() {
 
   // Load chapters & completed lessons
   useEffect(() => {
-    const all = getAllChapters();
-    setChapters(all);
+    const reload = () => {
+      const all = getAllChapters();
+      setChapters(all);
 
-    if (typeof window !== 'undefined') {
-      try {
-        const completedRaw = localStorage.getItem('adaptlearn_completed_lessons');
-        if (completedRaw) {
-          setCompletedLessons(JSON.parse(completedRaw));
-        }
-      } catch {}
-    }
+      if (typeof window !== 'undefined') {
+        try {
+          const completedRaw = localStorage.getItem('adaptlearn_completed_lessons');
+          if (completedRaw) {
+            setCompletedLessons(JSON.parse(completedRaw));
+          }
+        } catch {}
+      }
+    };
+
+    reload();
+    window.addEventListener('focus', reload);
+    window.addEventListener('storage', reload);
+    return () => {
+      window.removeEventListener('focus', reload);
+      window.removeEventListener('storage', reload);
+    };
   }, []);
 
   // Compute next uncompleted chapter dynamically
