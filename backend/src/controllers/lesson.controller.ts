@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import { prisma } from '../config/db';
-import { FALLBACK_LESSON_1, FALLBACK_LESSON_2 } from '../config/fallbackLessons';
+import { ALL_FALLBACK_LESSONS, getFallbackLesson } from '../config/fallbackLessons';
 
 export class LessonController {
   static async getAllCourses(req: Request, res: Response) {
@@ -15,18 +15,28 @@ export class LessonController {
       });
 
       if (!courses || courses.length === 0) {
+        // Group fallback lessons into structured courses
+        const langLessons = ALL_FALLBACK_LESSONS.filter((l) => l.course.category === 'Language Arts' || l.course.category === 'History & Physics' || l.course.category === 'Astronomy');
+        const sciLessons = ALL_FALLBACK_LESSONS.filter((l) => l.course.category === 'Science & Nature' || l.course.category === 'Marine Biology' || l.course.category === 'Geology');
+
         courses = [
           {
-            ...FALLBACK_LESSON_1.course,
-            description: 'Interactive multimodal stories designed for dyslexic readers to boost decoding and contextual vocabulary.',
+            id: '6c25cff9-89ca-4bf6-b7fa-e49b60baf0c1',
+            title: 'Reading, Inventions & Vocabulary Essentials',
+            category: 'Language Arts & Discovery',
+            icon: 'BookOpen',
+            description: 'Interactive multimodal chapters designed for dyslexic readers to boost decoding, comprehension, and vocabulary.',
             createdAt: new Date(),
-            lessons: [FALLBACK_LESSON_1],
+            lessons: langLessons,
           } as any,
           {
-            ...FALLBACK_LESSON_2.course,
-            description: 'Visual and auditory science lessons breaking complex natural ecosystems into clear, manageable concepts.',
+            id: '94d8a789-2188-4508-8cf0-4619f8364305',
+            title: 'Scientific Concepts, Oceans & Space Systems',
+            category: 'Science, Nature & Space',
+            icon: 'Microscope',
+            description: 'Visual and auditory STEM chapters breaking complex natural ecosystems, galaxies, and geology into clear, manageable concepts.',
             createdAt: new Date(),
-            lessons: [FALLBACK_LESSON_2],
+            lessons: sciLessons,
           } as any,
         ];
       }
@@ -34,18 +44,27 @@ export class LessonController {
       return res.status(200).json(courses);
     } catch (err: any) {
       console.warn('Database error in getAllCourses, returning fallback courses:', err);
+      const langLessons = ALL_FALLBACK_LESSONS.filter((l) => l.course.category === 'Language Arts' || l.course.category === 'History & Physics' || l.course.category === 'Astronomy');
+      const sciLessons = ALL_FALLBACK_LESSONS.filter((l) => l.course.category === 'Science & Nature' || l.course.category === 'Marine Biology' || l.course.category === 'Geology');
+
       return res.status(200).json([
         {
-          ...FALLBACK_LESSON_1.course,
-          description: 'Interactive multimodal stories designed for dyslexic readers to boost decoding and contextual vocabulary.',
+          id: '6c25cff9-89ca-4bf6-b7fa-e49b60baf0c1',
+          title: 'Reading, Inventions & Vocabulary Essentials',
+          category: 'Language Arts & Discovery',
+          icon: 'BookOpen',
+          description: 'Interactive multimodal chapters designed for dyslexic readers to boost decoding, comprehension, and vocabulary.',
           createdAt: new Date(),
-          lessons: [FALLBACK_LESSON_1],
+          lessons: langLessons,
         },
         {
-          ...FALLBACK_LESSON_2.course,
-          description: 'Visual and auditory science lessons breaking complex natural ecosystems into clear, manageable concepts.',
+          id: '94d8a789-2188-4508-8cf0-4619f8364305',
+          title: 'Scientific Concepts, Oceans & Space Systems',
+          category: 'Science, Nature & Space',
+          icon: 'Microscope',
+          description: 'Visual and auditory STEM chapters breaking complex natural ecosystems, galaxies, and geology into clear, manageable concepts.',
           createdAt: new Date(),
-          lessons: [FALLBACK_LESSON_2],
+          lessons: sciLessons,
         },
       ]);
     }
@@ -62,13 +81,13 @@ export class LessonController {
       });
 
       if (!lessons || lessons.length === 0) {
-        lessons = [FALLBACK_LESSON_1 as any, FALLBACK_LESSON_2 as any];
+        lessons = ALL_FALLBACK_LESSONS as any;
       }
 
       return res.status(200).json(lessons);
     } catch (err: any) {
       console.warn('Database error in getAllLessons, returning fallback lessons:', err);
-      return res.status(200).json([FALLBACK_LESSON_1, FALLBACK_LESSON_2]);
+      return res.status(200).json(ALL_FALLBACK_LESSONS);
     }
   }
 
@@ -83,7 +102,7 @@ export class LessonController {
       });
 
       if (!lesson) {
-        const orderMatch = req.params.id.match(/^lesson-(\d+)$/i);
+        const orderMatch = req.params.id.match(/^(?:lesson|chapter)-?(\d+)$/i);
         if (orderMatch) {
           const orderNum = parseInt(orderMatch[1], 10);
           lesson = await prisma.lesson.findFirst({
@@ -94,22 +113,9 @@ export class LessonController {
             },
           });
         }
-
-        if (!lesson && (req.params.id === 'lesson-1' || req.params.id === 'default')) {
-          lesson = await prisma.lesson.findFirst({
-            orderBy: { order: 'asc' },
-            include: {
-              course: true,
-              questions: true,
-            },
-          });
-        }
       }
 
-      const isLesson2 =
-        String(req.params.id).includes('2') ||
-        req.params.id === 'e052e372-4b43-483e-b277-6d3b7513f3a6';
-      const activeLesson: any = lesson || (isLesson2 ? FALLBACK_LESSON_2 : FALLBACK_LESSON_1);
+      const activeLesson: any = lesson || getFallbackLesson(req.params.id);
 
       // Check if studentId or difficulty was requested for adaptive question filtering
       let targetDifficulty = (req.query.difficulty as string)?.toUpperCase();
@@ -151,10 +157,7 @@ export class LessonController {
       return res.status(200).json(formattedLesson);
     } catch (err: any) {
       console.warn('Database error in getLessonById, returning fallback lesson:', err);
-      const isLesson2 =
-        String(req.params.id).includes('2') ||
-        req.params.id === 'e052e372-4b43-483e-b277-6d3b7513f3a6';
-      return res.status(200).json(isLesson2 ? FALLBACK_LESSON_2 : FALLBACK_LESSON_1);
+      return res.status(200).json(getFallbackLesson(req.params.id));
     }
   }
 

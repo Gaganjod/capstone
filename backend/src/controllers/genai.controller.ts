@@ -73,4 +73,18 @@ export class GenAIController {
       return res.status(500).json({ error: err.message || 'Failed to generate dynamic questions' });
     }
   }
+
+  static async generateChapter(req: Request, res: Response) {
+    try {
+      const { topic, difficulty, chapterNumber } = req.body;
+      const chapter = await AIService.generateDynamicChapter({
+        topic,
+        difficulty,
+        chapterNumber,
+      });
+      return res.status(200).json({ chapter, generatedAt: new Date().toISOString() });
+    } catch (err: any) {
+      return res.status(500).json({ error: err.message || 'Failed to generate chapter' });
+    }
+  }
 }

@@ -296,4 +296,83 @@ Return ONLY a JSON array with exactly this structure:
       };
     });
   }
+
+  static async generateDynamicChapter(params: {
+    topic?: string;
+    difficulty?: string;
+    chapterNumber?: number;
+  }) {
+    const chapterNum = params.chapterNumber || 7;
+    const diff = params.difficulty || 'MEDIUM';
+
+    const PRESETS = [
+      {
+        title: 'Dancing Lights: The Mystery of the Arctic Aurora',
+        summary: 'Travel to the northern tundra to witness glowing green ribbons painting the polar night sky.',
+        content: 'High in the frigid Arctic skies, vibrant curtains of green and purple light ripple across the stars. This breathtaking spectacle is the Aurora Borealis, or Northern Lights. Far away on the sun, powerful solar winds launch charged particles hurtling through space. When these solar particles collide with gases in Earth magnetic field, atoms release bursts of colored light.',
+        simplifiedContent: 'In the cold Arctic night, bright green lights dance across the sky. These are the Northern Lights. Particles from the sun hit Earth magnetic shield and glow with bright colors.',
+        category: 'Space & Nature',
+        questions: [
+          {
+            questionText: 'What cosmic phenomenon creates the glowing colors of the Aurora Borealis?',
+            options: ['Reflections from polar glaciers', 'Solar particles colliding with gases in Earth magnetic field', 'Lightning storms inside thick clouds', 'Volcanic dust rising into the sky'],
+            correctAnswer: 1,
+            explanation: 'Solar winds carry charged particles that strike atmospheric oxygen and nitrogen, producing radiant emission colors.',
+            simplifiedExplanation: 'Solar particles strike gases high in the air to make glowing lights.',
+            difficulty: 'MEDIUM',
+            concept: 'Solar-Terrestrial Physics',
+          },
+          {
+            questionText: 'Where on Earth are auroras most commonly visible?',
+            options: ['Warm desert valleys near the equator', 'High latitude polar regions like the Arctic', 'Deep underground mines', 'Mid-ocean tropical islands'],
+            correctAnswer: 1,
+            explanation: 'Earth magnetic field channels solar particles toward the north and south magnetic poles.',
+            simplifiedExplanation: 'They appear near the cold north and south poles.',
+            difficulty: 'EASY',
+            concept: 'Geographic Distribution',
+          },
+        ],
+      },
+      {
+        title: 'Tracks in the Red Dust: The Journey of the Mars Rover',
+        summary: 'Follow an autonomous robotic explorer as it traverses ancient Martian riverbeds in search of microbial life.',
+        content: 'Across the barren rust-colored deserts of Mars, a six-wheeled robotic explorer slowly climbed a rocky ridge. Its robotic arm extended, laser humming as it vaporized a sliver of Martian bedrock to analyze its mineral chemistry. Millions of miles away on Earth, engineers cheered as telemetry data confirmed ancient sedimentary clay.',
+        simplifiedContent: 'A robot with six wheels drives across the red rocks of Mars. It uses lasers to test the rocks for ancient water. Millions of years ago, lakes and rivers flowed on Mars.',
+        category: 'Space Science',
+        questions: [
+          {
+            questionText: 'What key evidence indicates that liquid water once existed on Mars?',
+            options: ['Frozen polar nitrogen lakes', 'Ancient sedimentary clay and carved riverbeds', 'Fresh rain clouds in the sky', 'Underground modern oceans'],
+            correctAnswer: 1,
+            explanation: 'Sedimentary clay minerals form exclusively in the prolonged presence of liquid water.',
+            simplifiedExplanation: 'Sedimentary clay rocks only form when water flows over them.',
+            difficulty: 'MEDIUM',
+            concept: 'Planetary Geology',
+          },
+        ],
+      },
+    ];
+
+    const chosen = PRESETS[Math.floor(Math.random() * PRESETS.length)];
+
+    return {
+      id: `ai-chapter-${Date.now()}`,
+      slug: `chapter-${chapterNum}`,
+      title: `Chapter ${chapterNum}: ${chosen.title}`,
+      summary: chosen.summary,
+      content: chosen.content,
+      simplifiedContent: chosen.simplifiedContent,
+      difficulty: diff,
+      order: chapterNum,
+      course: {
+        id: 'ai-course-custom',
+        title: chosen.category,
+        category: chosen.category,
+        icon: 'Sparkles',
+      },
+      questions: this.shuffleQuestionOptions(chosen.questions),
+      isAIGenerated: true,
+      generatedAt: new Date().toISOString(),
+    };
+  }
 }

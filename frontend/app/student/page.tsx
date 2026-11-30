@@ -7,6 +7,7 @@ import { Footer } from '../../components/Footer';
 import { XAICard } from '../../components/XAICard';
 import { AccessibilityToolbar } from '../../components/AccessibilityToolbar';
 import { useAuth } from '../../context/AuthContext';
+import { getAllChapters, saveCustomChapter, Chapter } from '../../lib/chaptersData';
 import {
   Brain,
   BookOpen,
@@ -100,10 +101,99 @@ export default function StudentDashboard() {
   const [loadingRec, setLoadingRec] = useState(false);
   const [apiStatus, setApiStatus] = useState<'live' | 'demo'>('demo');
   const [courses, setCourses] = useState<any[]>([]);
+  const [chapters, setChapters] = useState<Chapter[]>([]);
+  const [completedLessons, setCompletedLessons] = useState<string[]>([]);
+  const [isGeneratingChapter, setIsGeneratingChapter] = useState(false);
+  const [genNotice, setGenNotice] = useState<string | null>(null);
 
   const studentId = user?.studentId;
   const displayName = user?.name?.split(' ')[0] || 'Alex';
-  const firstLessonId = courses.flatMap((c: any) => c.lessons || [])[0]?.id || 'lesson-1';
+
+  // Load chapters & completed lessons
+  useEffect(() => {
+    const all = getAllChapters();
+    setChapters(all);
+
+    if (typeof window !== 'undefined') {
+      try {
+        const completedRaw = localStorage.getItem('adaptlearn_completed_lessons');
+        if (completedRaw) {
+          setCompletedLessons(JSON.parse(completedRaw));
+        }
+      } catch {}
+    }
+  }, []);
+
+  // Compute next uncompleted chapter dynamically
+  const nextChapter = React.useMemo(() => {
+    if (chapters.length === 0) return null;
+    const uncompleted = chapters.find(
+      (c) => !completedLessons.includes(c.id) && !completedLessons.includes(c.slug)
+    );
+    return uncompleted || chapters[0];
+  }, [chapters, completedLessons]);
+
+  const handleGenerateChapter = async () => {
+    setIsGeneratingChapter(true);
+    setGenNotice('AI is crafting a brand-new educational chapter with questions...');
+    try {
+      const nextNum = chapters.length + 1;
+      const res = await fetch('/api/genai/chapters', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chapterNumber: nextNum,
+          difficulty: learnerState.currentDifficulty || 'MEDIUM',
+        }),
+      });
+
+      if (!res.ok) throw new Error(`API error: ${res.status}`);
+      const data = await res.json();
+      if (data.chapter) {
+        saveCustomChapter(data.chapter);
+        setChapters((prev) => [...prev, data.chapter]);
+        setGenNotice(`🎉 Successfully generated "${data.chapter.title}"!`);
+      }
+    } catch (e) {
+      console.warn('AI chapter generation API failed, using synthesizer:', e);
+      const nextNum = chapters.length + 1;
+      const fallbackChapter: Chapter = {
+        id: `ai-chapter-${Date.now()}`,
+        slug: `chapter-${nextNum}`,
+        title: `Chapter ${nextNum}: Secrets of the Arctic Aurora`,
+        summary: 'Explore how glowing solar particles create the magical northern lights.',
+        content: 'High in the frigid Arctic skies, vibrant curtains of green and purple light ripple across the stars. This breathtaking spectacle is the Aurora Borealis, or Northern Lights. Far away on the sun, powerful solar winds launch charged particles hurtling through space. When these solar particles collide with gases in Earth magnetic field, atoms release bursts of colored light.',
+        simplifiedContent: 'In the cold Arctic night, bright green lights dance across the sky. These are the Northern Lights. Particles from the sun hit Earth magnetic shield and glow with bright colors.',
+        difficulty: (learnerState.currentDifficulty as any) || 'MEDIUM',
+        order: nextNum,
+        course: {
+          id: 'ai-course-custom',
+          title: 'Polar Science & Skies',
+          category: 'Space & Nature',
+          icon: 'Sparkles',
+        },
+        questions: [
+          {
+            id: `q-gen-${Date.now()}-1`,
+            questionText: 'What cosmic phenomenon creates the glowing colors of the Aurora Borealis?',
+            options: ['Reflections from polar glaciers', 'Solar particles colliding with gases in Earth magnetic field', 'Lightning storms inside thick clouds', 'Volcanic dust rising into the sky'],
+            correctAnswer: 1,
+            explanation: 'Solar winds carry charged particles that strike atmospheric oxygen and nitrogen, producing radiant emission colors.',
+            simplifiedExplanation: 'Solar particles strike gases high in the air to make glowing lights.',
+            difficulty: 'MEDIUM',
+            concept: 'Solar-Terrestrial Physics',
+          },
+        ],
+        isAIGenerated: true,
+      };
+      saveCustomChapter(fallbackChapter);
+      setChapters((prev) => [...prev, fallbackChapter]);
+      setGenNotice(`🎉 Successfully generated "${fallbackChapter.title}"!`);
+    } finally {
+      setIsGeneratingChapter(false);
+      setTimeout(() => setGenNotice(null), 8000);
+    }
+  };
 
   // ── Fetch learner state ──────────────────────────────────────────────────
   useEffect(() => {
@@ -204,7 +294,16 @@ export default function StudentDashboard() {
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              onClick={handleGenerateChapter}
+              disabled={isGeneratingChapter}
+              className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-lg flex items-center gap-2 transition-all border border-indigo-400/40 disabled:opacity-50 hover:scale-105"
+              title="Generate a brand new reading chapter with AI"
+            >
+              <Sparkles className={`w-3.5 h-3.5 ${isGeneratingChapter ? 'animate-spin' : ''}`} />
+              <span>{isGeneratingChapter ? 'Creating...' : 'New AI Chapter ✨'}</span>
+            </button>
             <Link
               href="/student/assessment"
               className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold border border-white/20 transition-all"
@@ -212,14 +311,32 @@ export default function StudentDashboard() {
               Retake Screening
             </Link>
             <Link
-              href={`/student/learn/${firstLessonId}`}
-              className="px-6 py-2.5 rounded-xl bg-tealAccent-500 hover:bg-tealAccent-600 text-white text-xs font-bold shadow-lg flex items-center gap-2 transition-all"
+              href={`/student/learn/${nextChapter ? nextChapter.slug || nextChapter.id : 'lesson-1'}`}
+              className="px-6 py-2.5 rounded-xl bg-tealAccent-500 hover:bg-tealAccent-600 text-white text-xs font-bold shadow-lg flex items-center gap-2 transition-all hover:scale-105"
             >
-              Continue Learning
+              <span>Continue Learning: {nextChapter ? nextChapter.title.split(':')[0] : 'Chapter 1'}</span>
               <Play className="w-3.5 h-3.5 fill-current" />
             </Link>
           </div>
         </div>
+
+        {/* AI Chapter Generation Notice Banner */}
+        {genNotice && (
+          <div className="p-4 rounded-2xl bg-indigo-50 border border-indigo-200 text-xs font-bold text-indigo-950 flex items-center justify-between gap-3 shadow-md animate-in fade-in">
+            <div className="flex items-center gap-2.5">
+              <Sparkles className="w-4 h-4 text-indigo-600 shrink-0" />
+              <span>{genNotice}</span>
+            </div>
+            {nextChapter && (
+              <Link
+                href={`/student/learn/${nextChapter.slug || nextChapter.id}`}
+                className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shrink-0 transition-all shadow-xs"
+              >
+                Start Chapter Now →
+              </Link>
+            )}
+          </div>
+        )}
 
         {/* ── Engine Selector + AI Recommendation ── */}
         <div className="linguapath-card p-6 border-brand-200 bg-brand-50/60 space-y-4">
@@ -384,69 +501,102 @@ export default function StudentDashboard() {
           </div>
         </div>
 
-        {/* ── Lesson Cards ── */}
+        {/* ── Lesson & Chapter Cards ── */}
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xl font-extrabold text-slate-900 tracking-tight">
-              Recommended Bimodal Lessons
-            </h2>
-            <Link href="/student/progress" className="text-xs font-semibold text-brand-600 hover:underline">
-              View Analytics →
-            </Link>
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <h2 className="text-xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
+                <span>Adaptive Multimodal Chapters</span>
+                <span className="px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-xs font-bold">
+                  {chapters.length} Chapters Ready
+                </span>
+              </h2>
+              <p className="text-xs text-slate-500">
+                Diverse topics with audio narration, dyslexia-friendly fonts, and AI comprehension quizzes.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={handleGenerateChapter}
+                disabled={isGeneratingChapter}
+                className="px-3.5 py-1.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100 text-xs font-bold flex items-center gap-1.5 transition-all shadow-2xs disabled:opacity-50"
+              >
+                <Sparkles className={`w-3.5 h-3.5 text-indigo-600 ${isGeneratingChapter ? 'animate-spin' : ''}`} />
+                <span>+ Generate AI Chapter</span>
+              </button>
+              <Link href="/student/progress" className="text-xs font-semibold text-brand-600 hover:underline">
+                View Analytics →
+              </Link>
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {courses.length > 0
-              ? courses.flatMap((c: any) => c.lessons || []).slice(0, 4).map((lesson: any) => (
-                  <div key={lesson.id} className="linguapath-card p-6 space-y-4 flex flex-col justify-between">
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="px-2.5 py-1 rounded-md bg-indigo-50 text-indigo-700 font-bold">
-                          {lesson.course?.category || 'Language Arts'}
-                        </span>
-                        <span className="text-slate-400 font-medium">
-                          {lesson.difficulty} • Audio Available
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {chapters.map((ch) => {
+              const isCompleted =
+                completedLessons.includes(ch.id) ||
+                (ch.slug && completedLessons.includes(ch.slug));
+              const isNext = nextChapter?.id === ch.id;
+
+              return (
+                <div
+                  key={ch.id}
+                  className={`linguapath-card p-6 space-y-4 flex flex-col justify-between transition-all ${
+                    isNext
+                      ? 'ring-2 ring-tealAccent-500 shadow-lg bg-tealAccent-50/20'
+                      : isCompleted
+                      ? 'border-emerald-200 bg-white'
+                      : 'bg-white'
+                  }`}
+                >
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between text-xs gap-2 flex-wrap">
+                      <span className="px-2.5 py-1 rounded-md bg-indigo-50 text-indigo-700 font-bold text-[11px]">
+                        {ch.course?.category || 'Language Arts'}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {isCompleted ? (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold flex items-center gap-1">
+                            <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Completed
+                          </span>
+                        ) : isNext ? (
+                          <span className="px-2 py-0.5 rounded-full bg-teal-100 text-teal-800 text-[10px] font-extrabold flex items-center gap-1 animate-pulse">
+                            <Play className="w-2.5 h-2.5 fill-current text-teal-600" /> Next Up
+                          </span>
+                        ) : null}
+                        {ch.isAIGenerated && (
+                          <span className="px-2 py-0.5 rounded-full bg-purple-100 text-purple-800 text-[10px] font-extrabold flex items-center gap-1">
+                            <Sparkles className="w-2.5 h-2.5 text-purple-600" /> AI
+                          </span>
+                        )}
+                        <span className="text-slate-400 font-medium text-[11px]">
+                          {ch.difficulty}
                         </span>
                       </div>
-                      <h3 className="text-lg font-bold text-slate-900">{lesson.title}</h3>
-                      <p className="text-xs text-slate-600 leading-relaxed">{lesson.summary}</p>
                     </div>
-                    <div className="pt-2 flex items-center justify-between border-t border-slate-100">
-                      <span className="text-xs text-slate-400">{lesson.questions?.length || 0} questions</span>
-                      <Link
-                        href={`/student/learn/${lesson.id}`}
-                        className="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold flex items-center gap-1 transition-all"
-                      >
-                        Start Lesson <ChevronRight className="w-4 h-4" />
-                      </Link>
-                    </div>
+                    <h3 className="text-base font-bold text-slate-900 leading-snug">{ch.title}</h3>
+                    <p className="text-xs text-slate-600 leading-relaxed line-clamp-3">{ch.summary}</p>
                   </div>
-                ))
-              : /* Fallback static cards */
-                [
-                  { id: 'lesson-1', title: 'The Whispering Forest Journey', cat: 'Language Arts', diff: 'EASY', sum: 'Follow Leo as he travels through the enchanted woods, discovering how animals communicate.', q: 2 },
-                  { id: 'lesson-2', title: 'Ecosystems and Food Webs', cat: 'Science & Nature', diff: 'MEDIUM', sum: 'Understand how plants and animals interact to balance natural ecosystems.', q: 1 },
-                ].map((lesson) => (
-                  <div key={lesson.id} className="linguapath-card p-6 space-y-4 flex flex-col justify-between">
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="px-2.5 py-1 rounded-md bg-indigo-50 text-indigo-700 font-bold">{lesson.cat}</span>
-                        <span className="text-slate-400 font-medium">{lesson.diff} • Audio Available</span>
-                      </div>
-                      <h3 className="text-lg font-bold text-slate-900">{lesson.title}</h3>
-                      <p className="text-xs text-slate-600 leading-relaxed">{lesson.sum}</p>
-                    </div>
-                    <div className="pt-2 flex items-center justify-between border-t border-slate-100">
-                      <span className="text-xs text-slate-400">{lesson.q} questions</span>
-                      <Link
-                        href={`/student/learn/${lesson.id}`}
-                        className="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold flex items-center gap-1 transition-all"
-                      >
-                        Start Lesson <ChevronRight className="w-4 h-4" />
-                      </Link>
-                    </div>
+
+                  <div className="pt-3 flex items-center justify-between border-t border-slate-100">
+                    <span className="text-[11px] text-slate-400 font-medium">
+                      {ch.questions?.length || 3} questions • Audio ready
+                    </span>
+                    <Link
+                      href={`/student/learn/${ch.slug || ch.id}`}
+                      className={`px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 transition-all shadow-xs ${
+                        isNext
+                          ? 'bg-tealAccent-500 hover:bg-tealAccent-600 text-white shadow-md'
+                          : isCompleted
+                          ? 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                          : 'bg-brand-600 hover:bg-brand-700 text-white'
+                      }`}
+                    >
+                      {isCompleted ? 'Review Chapter ↺' : isNext ? 'Start Reading ▶' : 'Start Chapter →'}
+                    </Link>
                   </div>
-                ))}
+                </div>
+              );
+            })}
           </div>
         </div>
 

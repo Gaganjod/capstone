@@ -27,6 +27,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { evaluateReading, ReadingAssessmentResult } from '../../../../lib/speechAssessment';
+import { getChapterById, getNextChapter } from '../../../../lib/chaptersData';
 
 interface Question {
   id: string;
@@ -41,6 +42,7 @@ interface Question {
 
 interface Lesson {
   id: string;
+  slug?: string;
   title: string;
   summary: string;
   content: string;
@@ -327,11 +329,9 @@ export default function StudentLearningStudio({ params }: { params: { lessonId: 
         setLesson(parsed);
       })
       .catch((e) => {
-        console.warn('API fetch did not return lesson data, loading fallback lesson:', e);
-        const isLesson2 =
-          String(params.lessonId).includes('2') ||
-          params.lessonId === 'e052e372-4b43-483e-b277-6d3b7513f3a6';
-        setLesson(isLesson2 ? FALLBACK_LESSON_2 : FALLBACK_LESSON_1);
+        console.warn('API fetch did not return lesson data, loading fallback chapter:', e);
+        const resolved = getChapterById(params.lessonId);
+        setLesson(resolved as any);
       })
       .finally(() => setLessonLoading(false));
   }, [params.lessonId]);
@@ -780,6 +780,20 @@ export default function StudentLearningStudio({ params }: { params: { lessonId: 
   if (quizDone) {
     const total = lesson.questions.length;
     const pct = Math.round((score / total) * 100);
+    const nextChapter = getNextChapter(params.lessonId);
+
+    // Save completed lesson ID to localStorage
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = localStorage.getItem('adaptlearn_completed_lessons');
+        const list = raw ? JSON.parse(raw) : [];
+        if (!list.includes(lesson.id)) list.push(lesson.id);
+        if (lesson.slug && !list.includes(lesson.slug)) list.push(lesson.slug);
+        if (!list.includes(params.lessonId)) list.push(params.lessonId);
+        localStorage.setItem('adaptlearn_completed_lessons', JSON.stringify(list));
+      } catch {}
+    }
+
     return (
       <div className="min-h-screen flex flex-col bg-slate-50">
         <Navbar />
@@ -794,11 +808,24 @@ export default function StudentLearningStudio({ params }: { params: { lessonId: 
               <div className="h-full bg-gradient-to-r from-emerald-400 to-teal-500 rounded-full transition-all" style={{ width: `${pct}%` }} />
             </div>
             <p className="text-xs text-slate-500">
-              {pct >= 80 ? 'Excellent work! The AI will now recommend harder content.' : pct >= 60 ? 'Good effort. Keep practising!' : 'Great try! The AI will adapt your next lesson.'}
+              {pct >= 80 ? 'Excellent work! You mastered this chapter.' : pct >= 60 ? 'Good effort. Keep practising!' : 'Great try! The AI will adapt your next lesson.'}
             </p>
-            <Link href="/student" className="block w-full py-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-sm transition-all">
-              Return to Dashboard
-            </Link>
+
+            <div className="space-y-3 pt-2">
+              <Link
+                href={`/student/learn/${nextChapter.slug || nextChapter.id}`}
+                className="w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg transition-all hover:scale-[1.02]"
+              >
+                <span>Continue to Next: {nextChapter.title.split(':')[0]}</span>
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+              <Link
+                href="/student"
+                className="block w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition-all"
+              >
+                Return to Dashboard
+              </Link>
+            </div>
           </div>
         </main>
         <Footer />
