@@ -8,6 +8,7 @@ import { XAICard } from '../../components/XAICard';
 import { AccessibilityToolbar } from '../../components/AccessibilityToolbar';
 import { useAuth } from '../../context/AuthContext';
 import { getAllChapters, saveCustomChapter, Chapter } from '../../lib/chaptersData';
+import { generateNewAIChapter } from '../../lib/aiChapterGenerator';
 import {
   Brain,
   BookOpen,
@@ -167,37 +168,12 @@ export default function StudentDashboard() {
     } catch (e) {
       console.warn('AI chapter generation API failed, using synthesizer:', e);
       const nextNum = chapters.length + 1;
-      const fallbackChapter: Chapter = {
-        id: `ai-chapter-${Date.now()}`,
-        slug: `chapter-${nextNum}`,
-        title: `Chapter ${nextNum}: Secrets of the Arctic Aurora`,
-        summary: 'Explore how glowing solar particles create the magical northern lights.',
-        content: 'High in the frigid Arctic skies, vibrant curtains of green and purple light ripple across the stars. This breathtaking spectacle is the Aurora Borealis, or Northern Lights. Far away on the sun, powerful solar winds launch charged particles hurtling through space. When these solar particles collide with gases in Earth magnetic field, atoms release bursts of colored light.',
-        simplifiedContent: 'In the cold Arctic night, bright green lights dance across the sky. These are the Northern Lights. Particles from the sun hit Earth magnetic shield and glow with bright colors.',
+      const fallbackChapter = await generateNewAIChapter({
+        chapterNumber: nextNum,
         difficulty: (learnerState.currentDifficulty as any) || 'MEDIUM',
-        order: nextNum,
-        course: {
-          id: 'ai-course-custom',
-          title: 'Polar Science & Skies',
-          category: 'Space & Nature',
-          icon: 'Sparkles',
-        },
-        questions: [
-          {
-            id: `q-gen-${Date.now()}-1`,
-            questionText: 'What cosmic phenomenon creates the glowing colors of the Aurora Borealis?',
-            options: ['Reflections from polar glaciers', 'Solar particles colliding with gases in Earth magnetic field', 'Lightning storms inside thick clouds', 'Volcanic dust rising into the sky'],
-            correctAnswer: 1,
-            explanation: 'Solar winds carry charged particles that strike atmospheric oxygen and nitrogen, producing radiant emission colors.',
-            simplifiedExplanation: 'Solar particles strike gases high in the air to make glowing lights.',
-            difficulty: 'MEDIUM',
-            concept: 'Solar-Terrestrial Physics',
-          },
-        ],
-        isAIGenerated: true,
-      };
-      saveCustomChapter(fallbackChapter);
-      setChapters((prev) => [...prev, fallbackChapter]);
+      });
+      saveCustomChapter(fallbackChapter as any);
+      setChapters((prev) => [...prev, fallbackChapter as any]);
       setGenNotice(`🎉 Successfully generated "${fallbackChapter.title}"!`);
     } finally {
       setIsGeneratingChapter(false);
@@ -279,28 +255,17 @@ export default function StudentDashboard() {
 
       <main className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-8 space-y-8">
 
-        {/* API Status Badge */}
-        <div className="flex justify-end">
-          <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
-            apiStatus === 'live'
-              ? 'bg-emerald-100 text-emerald-700'
-              : 'bg-amber-100 text-amber-700'
-          }`}>
-            {apiStatus === 'live' ? '🟢 Live Data' : '🟡 Demo Mode'}
-          </span>
-        </div>
-
         {/* ── Top Header Banner ── */}
-        <div className="linguapath-card p-8 bg-gradient-to-r from-brand-900 via-brand-800 to-indigo-900 text-white flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+        <div className="linguapath-card p-8 bg-gradient-to-r from-brand-900 via-brand-800 to-indigo-900 text-white flex flex-col md:flex-row items-start md:items-center justify-between gap-6 shadow-xl">
           <div className="space-y-2">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 text-brand-200 text-xs font-semibold backdrop-blur-md">
-              <Sparkles className="w-3.5 h-3.5" /> Dynamic Learner Active
+              <Sparkles className="w-3.5 h-3.5" /> Reading Journey
             </div>
             <h1 className="text-3xl font-extrabold tracking-tight">
               Good morning, {displayName} 👋
             </h1>
             <p className="text-sm text-slate-300">
-              Welcome back to AdaptLearn AI. Your personalized reading journey is ready.
+              Welcome back to AdaptLearn AI. Your personalized chapters are ready below.
             </p>
           </div>
 
@@ -347,169 +312,6 @@ export default function StudentDashboard() {
             )}
           </div>
         )}
-
-        {/* ── Engine Selector + AI Recommendation ── */}
-        <div className="linguapath-card p-6 border-brand-200 bg-brand-50/60 space-y-4">
-          {/* Engine picker */}
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-bold text-brand-800 mr-1">Engine:</span>
-            {(['ML_ADAPTIVE', 'RULE_BASED', 'NON_ADAPTIVE'] as const).map((eng) => (
-              <button
-                key={eng}
-                onClick={() => handleEngineChange(eng)}
-                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all border ${
-                  engine === eng
-                    ? 'bg-brand-700 text-white border-brand-700 shadow'
-                    : 'bg-white text-brand-700 border-brand-300 hover:bg-brand-100'
-                }`}
-              >
-                {ENGINE_LABELS[eng]}
-              </button>
-            ))}
-            <button
-              onClick={() => fetchRecommendation(engine)}
-              disabled={loadingRec || !studentId}
-              className="ml-auto px-3 py-1.5 rounded-lg bg-white border border-brand-300 text-brand-700 text-[11px] font-bold hover:bg-brand-100 flex items-center gap-1.5 disabled:opacity-50"
-            >
-              <RefreshCw className={`w-3 h-3 ${loadingRec ? 'animate-spin' : ''}`} />
-              Refresh
-            </button>
-          </div>
-
-          <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-            <div className="flex items-start gap-4">
-              <div className="w-12 h-12 rounded-2xl bg-brand-600 text-white flex items-center justify-center font-bold shrink-0 shadow-md">
-                <Brain className="w-6 h-6" />
-              </div>
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-extrabold uppercase text-brand-700 tracking-wider">
-                    AI Recommendation — {ENGINE_LABELS[engine]}
-                  </span>
-                  <span className="px-2 py-0.5 rounded bg-brand-200 text-brand-900 text-[10px] font-bold">
-                    {Math.round(recommendation.confidence * 100)}% Confidence
-                  </span>
-                  <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                    recommendation.difficulty === 'HARD'
-                      ? 'bg-rose-100 text-rose-700'
-                      : recommendation.difficulty === 'EASY'
-                      ? 'bg-emerald-100 text-emerald-700'
-                      : 'bg-amber-100 text-amber-700'
-                  }`}>
-                    {recommendation.difficulty}
-                  </span>
-                </div>
-                <h3 className="text-base font-bold text-slate-900">
-                  {modalityLabel} is recommended — Pacing: {recommendation.pacing}
-                </h3>
-                <p className="text-xs text-slate-600">
-                  Feedback strategy: <strong>{recommendation.feedbackStrategy.replace(/_/g, ' ')}</strong>
-                </p>
-              </div>
-            </div>
-
-            <button
-              onClick={() => setShowXAI(!showXAI)}
-              className="px-4 py-2 rounded-xl bg-white hover:bg-slate-100 text-brand-700 text-xs font-bold border border-brand-300 shadow-xs flex items-center gap-1.5 shrink-0 transition-all"
-            >
-              <HelpCircle className="w-4 h-4 text-brand-600" />
-              {showXAI ? 'Hide Explanation' : 'Why this recommendation?'}
-            </button>
-          </div>
-        </div>
-
-        {/* ── Expandable XAI Panel ── */}
-        {showXAI && (
-          <div className="animate-in fade-in slide-in-from-top-4 duration-300">
-            <XAICard recommendation={recommendation} />
-          </div>
-        )}
-
-        {/* ── Metrics Grid ── */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-          <div className="linguapath-card p-6 space-y-2">
-            <div className="flex items-center justify-between text-slate-500">
-              <span className="text-xs font-semibold">Reading Accuracy</span>
-              <TrendingUp className="w-4 h-4 text-emerald-500" />
-            </div>
-            <p className="text-3xl font-extrabold text-slate-900">{learnerState.readingAccuracy}%</p>
-            <span className={`text-[11px] font-semibold block ${trendColor}`}>
-              {learnerState.recentPerformanceTrend} ↗
-            </span>
-          </div>
-
-          <div className="linguapath-card p-6 space-y-2">
-            <div className="flex items-center justify-between text-slate-500">
-              <span className="text-xs font-semibold">Comprehension</span>
-              <Award className="w-4 h-4 text-brand-500" />
-            </div>
-            <p className="text-3xl font-extrabold text-slate-900">{learnerState.comprehensionScore}%</p>
-            <span className="text-[11px] text-slate-500 font-medium">Question accuracy rate</span>
-          </div>
-
-          <div className="linguapath-card p-6 space-y-2">
-            <div className="flex items-center justify-between text-slate-500">
-              <span className="text-xs font-semibold">Audio Boost</span>
-              <Volume2 className="w-4 h-4 text-tealAccent-500" />
-            </div>
-            <p className="text-3xl font-extrabold text-teal-600">{learnerState.audioPerformance}%</p>
-            <span className="text-[11px] text-teal-700 font-semibold">
-              +{audioDelta}% vs text-only ({learnerState.textPerformance}%)
-            </span>
-          </div>
-
-          <div className="linguapath-card p-6 space-y-2">
-            <div className="flex items-center justify-between text-slate-500">
-              <span className="text-xs font-semibold">Avg Response</span>
-              <Clock className="w-4 h-4 text-amber-500" />
-            </div>
-            <p className="text-3xl font-extrabold text-slate-900">
-              {(learnerState.averageResponseTime / 1000).toFixed(1)}s
-            </p>
-            <span className="text-[11px] text-slate-500 font-medium">
-              {learnerState.attemptHistoryCount} attempts total
-            </span>
-          </div>
-        </div>
-
-        {/* ── Performance Bar (Engagement + Difficulty) ── */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="linguapath-card p-6 space-y-3">
-            <div className="flex items-center gap-2">
-              <Zap className="w-4 h-4 text-amber-500" />
-              <span className="text-sm font-bold text-slate-800">Engagement Score</span>
-            </div>
-            <div className="w-full h-3 bg-slate-100 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-gradient-to-r from-amber-400 to-orange-500 rounded-full transition-all duration-700"
-                style={{ width: `${learnerState.engagementScore}%` }}
-              />
-            </div>
-            <span className="text-lg font-extrabold text-amber-600">{learnerState.engagementScore}%</span>
-          </div>
-
-          <div className="linguapath-card p-6 space-y-3">
-            <div className="flex items-center gap-2">
-              <Target className="w-4 h-4 text-brand-600" />
-              <span className="text-sm font-bold text-slate-800">Current Level</span>
-            </div>
-            <div className="flex gap-2">
-              {['EASY', 'MEDIUM', 'HARD'].map((lvl) => (
-                <div
-                  key={lvl}
-                  className={`flex-1 py-2 rounded-lg text-center text-xs font-bold border transition-all ${
-                    learnerState.currentDifficulty === lvl
-                      ? 'bg-brand-600 text-white border-brand-600 shadow'
-                      : 'bg-white text-slate-400 border-slate-200'
-                  }`}
-                >
-                  {lvl}
-                </div>
-              ))}
-            </div>
-            <p className="text-[11px] text-slate-500">Based on recent performance trend</p>
-          </div>
-        </div>
 
         {/* ── Lesson & Chapter Cards ── */}
         <div className="space-y-4">
