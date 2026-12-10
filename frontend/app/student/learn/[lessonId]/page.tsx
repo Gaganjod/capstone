@@ -1,1289 +1,1358 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import Link from 'next/link';
+import { useParams, useRouter } from 'next/navigation';
 import { Navbar } from '../../../../components/Navbar';
-import { Footer } from '../../../../components/Footer';
 import { AccessibilityToolbar } from '../../../../components/AccessibilityToolbar';
+import { SHAPVisualizer } from '../../../../components/SHAPVisualizer';
 import { useAccessibility } from '../../../../context/AccessibilityContext';
+import { useAuth } from '../../../../context/AuthContext';
+import { apiClient } from '../../../../lib/apiClient';
+import {
+  evaluateReading,
+  ReadingAssessmentResult,
+} from '../../../../lib/speechAssessment';
 import {
   Volume2,
-  Play,
   Pause,
-  RotateCcw,
+  Square,
   Sparkles,
-  CheckCircle2,
+  BookOpen,
   HelpCircle,
+  CheckCircle2,
+  XCircle,
   ArrowRight,
   ChevronLeft,
-  Brain,
-  AlertCircle,
+  ChevronUp,
+  ChevronDown,
   Loader2,
+  Eye,
   Mic,
-  MicOff,
-  Award,
-  Activity,
-  Check,
+  AlertCircle,
   RefreshCw,
+  ShieldCheck,
+  Sliders,
 } from 'lucide-react';
-import { evaluateReading, ReadingAssessmentResult } from '../../../../lib/speechAssessment';
-import { getChapterById, getNextChapter } from '../../../../lib/chaptersData';
 
-interface Question {
-  id: string;
-  questionText: string;
-  options: string[];
-  correctAnswer: number;
-  explanation: string;
-  simplifiedExplanation?: string;
-  difficulty: string;
-  concept: string;
+interface VocabInfo {
+  word: string;
+  simpleDefinition: string;
+  syllableBreakdown?: string;
+  exampleSentence?: string;
+  pronunciationHint?: string;
 }
 
-interface Lesson {
-  id: string;
-  slug?: string;
-  title: string;
-  summary: string;
-  content: string;
-  simplifiedContent: string;
-  difficulty: string;
-  questions: Question[];
-  course?: { title: string; category: string };
-}
-
-const FALLBACK_LESSON_1: Lesson = {
-  id: 'lesson-1',
-  title: 'The Whispering Forest Journey',
-  summary: 'Follow Leo as he travels through the enchanted woods, discovering how animals communicate.',
-  content: 'The little boy walked quietly to the market through the dense green forest. High above, colorful birds sang soft melodies. Leo stopped near an ancient oak tree and noticed a small silver key nestled in the moss.',
-  simplifiedContent: 'Leo walked to the market through the green woods. Birds sang above him. He stopped at a big oak tree and found a silver key in the soft moss.',
-  difficulty: 'EASY',
-  course: {
-    title: 'Reading & Vocabulary Essentials',
-    category: 'Language Arts',
-  },
-  questions: [
-    {
-      id: 'q1-1',
-      questionText: 'Where was Leo walking when he found the silver key?',
-      options: ["To his friend's house", "To the market through the forest", "To the school library", "To the riverbank"],
-      correctAnswer: 1,
-      explanation: 'The story mentions Leo was walking to the market through the dense green forest when he stopped near the oak tree.',
-      simplifiedExplanation: 'Leo was walking to the market through the forest when he found the key.',
-      difficulty: 'EASY',
-      concept: 'Detail Retrieval',
-    },
-    {
-      id: 'q1-2',
-      questionText: 'What did Leo find near the ancient oak tree?',
-      options: ['A wooden box', 'A silver key in the moss', 'A blue bird feather', 'A golden coin'],
-      correctAnswer: 1,
-      explanation: 'Near the oak tree, Leo noticed a small silver key resting on top of the moss.',
-      simplifiedExplanation: 'Leo saw a silver key resting on the moss.',
-      difficulty: 'EASY',
-      concept: 'Vocabulary Decoding',
-    },
-    {
-      id: 'q1-3',
-      questionText: 'What was singing high above Leo in the forest?',
-      options: ['Colorful birds singing soft melodies', 'A group of noisy monkeys', 'The howling wind', 'Crickets in the tall grass'],
-      correctAnswer: 0,
-      explanation: 'The passage mentions high above, colorful birds sang soft melodies.',
-      simplifiedExplanation: 'Birds were singing high up in the trees.',
-      difficulty: 'EASY',
-      concept: 'Direct Recall',
-    },
-    {
-      id: 'q1-4',
-      questionText: 'What does the word "nestled" mean in the phrase "nestled in the moss"?',
-      options: ['Thrown far away into the bushes', 'Resting snugly and protected in the moss', 'Broken into sharp pieces', 'Buried deep under heavy stones'],
-      correctAnswer: 1,
-      explanation: '"Nestled" means settled or lying comfortably and snugly within something soft.',
-      simplifiedExplanation: '"Nestled" means tucked comfortably like an egg in a nest.',
-      difficulty: 'MEDIUM',
-      concept: 'Contextual Vocabulary',
-    },
-    {
-      id: 'q1-5',
-      questionText: 'Which detail suggests that the forest has existed for a very long time?',
-      options: ['The market in the town', 'The ancient oak tree', 'The small silver key', "Leo's footsteps"],
-      correctAnswer: 1,
-      explanation: 'The word "ancient" specifically indicates the oak tree—and by extension the forest—has been there for centuries.',
-      simplifiedExplanation: 'The word "ancient" means very, very old.',
-      difficulty: 'MEDIUM',
-      concept: 'Inference & Context',
-    },
-    {
-      id: 'q1-6',
-      questionText: 'Why did the author describe Leo walking "quietly"?',
-      options: ['He was running away from danger', 'He was taking in the peaceful forest atmosphere', 'He was playing a game of tag', 'He was wearing heavy iron boots'],
-      correctAnswer: 1,
-      explanation: "Walking quietly reflects Leo's calm, attentive journey through the serene woods.",
-      simplifiedExplanation: 'Leo walked quietly because the forest was calm and peaceful.',
-      difficulty: 'MEDIUM',
-      concept: 'Character Intent',
-    },
-    {
-      id: 'q1-7',
-      questionText: 'What overall mood or tone is established by the author in this passage?',
-      options: ['An eerie and suspenseful atmosphere', 'A tranquil and enchanting fairy-tale mood', 'A chaotic and humorous setting', 'A sorrowful and bleak environment'],
-      correctAnswer: 1,
-      explanation: 'Words like "soft melodies", "dense green forest", and "ancient oak tree" create a peaceful, enchanted storybook mood.',
-      simplifiedExplanation: 'The story feels magical, calm, and peaceful.',
-      difficulty: 'HARD',
-      concept: 'Tone & Atmosphere',
-    },
-    {
-      id: 'q1-8',
-      questionText: 'How does discovering the silver key function as an inciting incident for the plot?',
-      options: ["It immediately ends Leo's journey and returns him home", 'It introduces a mystery that triggers curiosity and invites an adventure', 'It proves that Leo has lost his way to the market', 'It warns Leo of an impending natural disaster'],
-      correctAnswer: 1,
-      explanation: "In narrative structure, finding a mysterious key raises questions about what lock it opens, initiating the story's central mystery.",
-      simplifiedExplanation: 'The key is a clue that starts an exciting new adventure.',
-      difficulty: 'HARD',
-      concept: 'Literary Structure',
-    },
-    {
-      id: 'q1-9',
-      questionText: 'Which phrase contains both visual and tactile sensory imagery?',
-      options: ['Leo stopped near an ancient oak tree', 'Silver key nestled in the moss', 'Walked quietly to the market', 'High above, colorful birds'],
-      correctAnswer: 1,
-      explanation: '"Silver key" provides metallic visual imagery, while "nestled in the moss" evokes the soft tactile feel of moss cushioning an object.',
-      simplifiedExplanation: 'You can see the shiny silver key and imagine touching the soft moss.',
-      difficulty: 'HARD',
-      concept: 'Sensory Imagery Analysis',
-    },
-  ],
-};
-
-const FALLBACK_LESSON_2: Lesson = {
-  id: 'lesson-2',
-  title: 'Ecosystems and Food Webs',
-  summary: 'Understand how plants and animals interact to balance natural ecosystems.',
-  content: 'An ecosystem consists of interacting organisms and their physical environment. Primary producers, such as plants, convert sunlight into chemical energy through photosynthesis. Primary consumers then eat these plants to survive.',
-  simplifiedContent: 'An ecosystem is a group of living things that interact with each other and their home. Plants use sunlight to make food. Herbivores eat plants to get energy.',
-  difficulty: 'MEDIUM',
-  course: {
-    title: 'Scientific Concepts & Systems',
-    category: 'Science & Nature',
-  },
-  questions: [
-    {
-      id: 'q2-1',
-      questionText: 'How do plants make food in an ecosystem?',
-      options: ['By drinking lake water', 'By capturing sunlight through photosynthesis', 'By taking energy from soil bacteria', 'By storing heat at night'],
-      correctAnswer: 1,
-      explanation: 'Plants use photosynthesis to convert light energy from the sun into chemical energy (food).',
-      simplifiedExplanation: 'Plants use sunlight to make their own food through photosynthesis.',
-      difficulty: 'EASY',
-      concept: 'Scientific Process',
-    },
-    {
-      id: 'q2-2',
-      questionText: 'What do primary consumers eat to survive?',
-      options: ['Rocks and sand', 'Plants (primary producers)', 'Apex predators like eagles', 'Clouds and rainwater'],
-      correctAnswer: 1,
-      explanation: 'Primary consumers are herbivores that feed directly on primary producers (plants).',
-      simplifiedExplanation: 'Primary consumers are animals that eat plants for energy.',
-      difficulty: 'EASY',
-      concept: 'Food Chain Basics',
-    },
-    {
-      id: 'q2-3',
-      questionText: 'What is the primary source of energy that fuels nearly all ecosystems?',
-      options: ['The Sun', 'Volcanic lava', 'Wind currents', 'Deep underground caverns'],
-      correctAnswer: 0,
-      explanation: 'Solar radiation from the sun is the initial energy input for almost all terrestrial ecosystems.',
-      simplifiedExplanation: 'The sun gives plants the light they need to grow.',
-      difficulty: 'EASY',
-      concept: 'Energy Origins',
-    },
-    {
-      id: 'q2-4',
-      questionText: 'Why are green plants classified as "primary producers"?',
-      options: ['They produce oxygen for fish only', 'They synthesize their own organic food from abiotic sunlight', 'They hunt smaller primary consumers', 'They decompose fallen branches'],
-      correctAnswer: 1,
-      explanation: 'Producers generate new biomass from inorganic sunlight and water, forming the foundation of the trophic pyramid.',
-      simplifiedExplanation: 'Plants are called producers because they make their own food from scratch.',
-      difficulty: 'MEDIUM',
-      concept: 'Trophic Levels',
-    },
-    {
-      id: 'q2-5',
-      questionText: 'What would happen to herbivore populations if a drought destroyed all local plants?',
-      options: ['Their population would rapidly multiply', 'They would experience severe starvation and population decline', 'They would turn into photosynthesis producers', 'They would remain completely unchanged'],
-      correctAnswer: 1,
-      explanation: 'Without their primary food source, herbivore populations decline due to starvation and lack of energy.',
-      simplifiedExplanation: 'Without plants to eat, plant-eating animals would go hungry.',
-      difficulty: 'MEDIUM',
-      concept: 'Ecosystem Interdependence',
-    },
-    {
-      id: 'q2-6',
-      questionText: 'Which of the following organisms is an example of a primary consumer?',
-      options: ['A hawk catching field mice', 'A caterpillar eating green oak leaves', 'An ancient pine tree', 'A mushroom breaking down logs'],
-      correctAnswer: 1,
-      explanation: 'A caterpillar eats plant foliage directly, making it a primary consumer (herbivore).',
-      simplifiedExplanation: 'A caterpillar is a primary consumer because it eats plant leaves.',
-      difficulty: 'MEDIUM',
-      concept: 'Classification & Examples',
-    },
-    {
-      id: 'q2-7',
-      questionText: 'According to the 10% rule in ecology, why is there less biomass at higher trophic levels?',
-      options: ['Predators refuse to eat large amounts of food', 'Approximately 90% of energy is lost as heat and metabolic maintenance at each transfer', 'Plants absorb chemical energy back from apex predators', 'Herbivores destroy energy permanently during digestion'],
-      correctAnswer: 1,
-      explanation: 'Only about 10% of energy is incorporated into new biomass at the next trophic level; 90% is consumed in cellular respiration or lost as thermal heat.',
-      simplifiedExplanation: 'Most energy is used up for body heat and running, so only a little energy is passed up to top animals.',
-      difficulty: 'HARD',
-      concept: 'Thermodynamics in Ecology',
-    },
-    {
-      id: 'q2-8',
-      questionText: 'How does an ecosystem maintain dynamic homeostasis when a temporary disturbance occurs?',
-      options: ['By completely eradicating all primary producers', 'Through interconnected negative feedback loops and biodiversity resilience', 'By stopping photosynthesis until winter', 'By expelling all secondary consumers'],
-      correctAnswer: 1,
-      explanation: 'Biodiversity and negative feedback loops buffer ecosystems, allowing them to absorb shocks and re-establish equilibrium.',
-      simplifiedExplanation: 'Different animals and plants help balance each other out when bad weather strikes.',
-      difficulty: 'HARD',
-      concept: 'Homeostasis & Equilibrium',
-    },
-    {
-      id: 'q2-9',
-      questionText: 'How does photosynthesis directly mitigate greenhouse gas accumulation in the atmosphere?',
-      options: ['It sequesters carbon dioxide and transforms it into glucose and oxygen', 'It emits ozone into the troposphere', 'It converts nitrogen gas into sulfuric acid', 'It cools water molecules in oceans permanently'],
-      correctAnswer: 0,
-      explanation: 'Plants absorb atmospheric CO2 during the Calvin cycle, sequestering carbon in solid cellulose and releasing O2.',
-      simplifiedExplanation: 'Plants pull carbon dioxide out of the air to make sugars and give off fresh oxygen.',
-      difficulty: 'HARD',
-      concept: 'Biogeochemical Cycles',
-    },
-  ],
-};
-
-export default function StudentLearningStudio({ params }: { params: { lessonId: string } }) {
+export default function DyslexiaReadingStudioPage() {
+  const params = useParams();
+  const router = useRouter();
+  const lessonId = (params?.lessonId as string) || 'lesson-1';
   const { settings, updateSettings } = useAccessibility();
+  const { user, isAuthenticated } = useAuth();
+  const studentId = user?.studentId || user?.id;
 
-  // Lesson data
-  const [lesson, setLesson] = useState<Lesson | null>(null);
-  const [lessonLoading, setLessonLoading] = useState(true);
-  const [lessonError, setLessonError] = useState('');
+  // Lesson & Quiz State
+  const [lesson, setLesson] = useState<any>(null);
+  const [allLessons, setAllLessons] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Reading state
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [activeWordIndex, setActiveWordIndex] = useState(-1);
-  const [simplifiedMode, setSimplifiedMode] = useState(false);
-  const [isSimplifying, setIsSimplifying] = useState(false);
+  const [isSimplified, setIsSimplified] = useState(false);
+  const [simplifying, setSimplifying] = useState(false);
+  const [simplifiedText, setSimplifiedText] = useState<string | null>(null);
 
-  // Quiz state
-  const [currentQuestionIdx, setCurrentQuestionIdx] = useState(0);
-  const [selectedOption, setSelectedOption] = useState<number | null>(null);
-  const [submitted, setSubmitted] = useState(false);
-  const [isCorrect, setIsCorrect] = useState<boolean | null>(null);
-  const [hint, setHint] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [startTime] = useState(Date.now());
+  const [currentQIndex, setCurrentQIndex] = useState(0);
+  const [chosenOption, setChosenOption] = useState<number | null>(null);
+  const [isSubmitted, setIsSubmitted] = useState(false);
+  const [isCorrect, setIsCorrect] = useState(false);
+  const [hintText, setHintText] = useState<string | null>(null);
+  const [loadingHint, setLoadingHint] = useState(false);
+  const [questionStartTime, setQuestionStartTime] = useState(Date.now());
   const [retryCount, setRetryCount] = useState(0);
-  const [score, setScore] = useState(0);
-  const [quizDone, setQuizDone] = useState(false);
-  const [isGeneratingAI, setIsGeneratingAI] = useState(false);
-  const [aiNotice, setAiNotice] = useState<string | null>(null);
+  const [scoreStats, setScoreStats] = useState({ correct: 0, total: 0 });
+  const [showQuiz, setShowQuiz] = useState(false);
+  const [isComplete, setIsComplete] = useState(false);
+  const [generatingQuestions, setGeneratingQuestions] = useState(false);
 
-  // ── Voice Recording & Oral Reading Accuracy State ─────────────────────────
-  const [isRecording, setIsRecording]               = useState(false);
-  const [spokenTranscript, setSpokenTranscript]     = useState('');
-  const [recordingStartTime, setRecordingStartTime] = useState<number | null>(null);
-  const [assessmentResult, setAssessmentResult]     = useState<ReadingAssessmentResult | null>(null);
-  const [showScorecard, setShowScorecard]           = useState(false);
-  const [isSyncingAccuracy, setIsSyncingAccuracy]   = useState(false);
-  const [accuracyNotice, setAccuracyNotice]         = useState<string | null>(null);
-  const recognitionRef                              = React.useRef<any>(null);
+  // Personalized Feedback & Next Adaptive Recommendation on completion
+  const [personalizedFeedback, setPersonalizedFeedback] = useState<string | null>(null);
+  const [nextRecommendation, setNextRecommendation] = useState<any>(null);
 
-  const lessonRef = React.useRef<Lesson | null>(null);
-  lessonRef.current = lesson;
+  // Studio quick controls drawer & Paragraph/Line focus
+  const [showStudioControls, setShowStudioControls] = useState(true);
+  const [focusedParagraphIdx, setFocusedParagraphIdx] = useState<number>(0);
 
-  // ── Auto-generate fresh AI questions for this session ─────────────────────
-  const generateFreshQuestions = React.useCallback(async (targetLesson?: Lesson | null) => {
-    const activeLesson = targetLesson || lessonRef.current;
-    if (!activeLesson) return;
+  // Vocabulary Explainer State
+  const [selectedVocab, setSelectedVocab] = useState<VocabInfo | null>(null);
+  const [loadingVocab, setLoadingVocab] = useState(false);
 
-    setIsGeneratingAI(true);
-    setAiNotice('✨ AI is generating fresh adaptive questions for this session...');
+  // Synchronized TTS Karaoke State
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
+  const [activeWordIndex, setActiveWordIndex] = useState<number | null>(null);
+  const [speechError, setSpeechError] = useState<string | null>(null);
+  const timerRef = useRef<NodeJS.Timeout | null>(null);
 
-    try {
-      const stored = typeof window !== 'undefined' ? localStorage.getItem('adaptlearn_user') : null;
-      const user = stored ? JSON.parse(stored) : null;
-      const studentId = user?.studentId || '';
+  // Oral Reading Fluency + Informed Consent State
+  const [isRecording, setIsRecording] = useState(false);
+  const [spokenTranscript, setSpokenTranscript] = useState('');
+  const [oralResult, setOralResult] = useState<ReadingAssessmentResult | null>(null);
+  const [recordingError, setRecordingError] = useState<string | null>(null);
+  const [speechConsentGranted, setSpeechConsentGranted] = useState(false);
+  const [showConsentPrompt, setShowConsentPrompt] = useState(false);
+  const [savingOralSession, setSavingOralSession] = useState(false);
+  const [oralSavedMsg, setOralSavedMsg] = useState<string | null>(null);
 
-      const res = await fetch('/api/genai/questions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          lessonText: activeLesson.content,
-          lessonTitle: activeLesson.title,
-          difficulty: activeLesson.difficulty || 'MEDIUM',
-          concept: 'Reading Comprehension',
-          studentId,
-        }),
-      });
+  const recognitionRef = useRef<any>(null);
+  const isRecordingRef = useRef(false);
+  const recStartTimeRef = useRef<number>(0);
+  const finalTranscriptRef = useRef<string>('');
+  const studyStartMsRef = useRef<number>(Date.now());
 
-      if (!res.ok) {
-        throw new Error(`AI generation response status: ${res.status}`);
-      }
-
-      const data = await res.json();
-      if (data.questions && Array.isArray(data.questions) && data.questions.length > 0) {
-        const formatted = data.questions.map((q: any, i: number) => ({
-          id: `ai-gen-${Date.now()}-${i}-${Math.random().toString(36).substring(7)}`,
-          questionText: q.questionText,
-          options: typeof q.options === 'string' ? JSON.parse(q.options) : q.options,
-          correctAnswer: q.correctAnswer ?? 0,
-          explanation: q.explanation || 'Answer deduced from passage context.',
-          simplifiedExplanation: q.simplifiedExplanation || q.explanation || 'Key concept from the lesson.',
-          difficulty: q.difficulty || activeLesson.difficulty || 'MEDIUM',
-          concept: q.concept || 'AI Generated Context',
-        }));
-
-        setLesson((prev) => (prev ? { ...prev, questions: formatted } : prev));
-        setCurrentQuestionIdx(0);
-        setSelectedOption(null);
-        setSubmitted(false);
-        setIsCorrect(null);
-        setFeedback(null);
-        setHint(null);
-        setScore(0);
-        setQuizDone(false);
-        setAiNotice(`✨ Fresh AI questions generated for this session! (${formatted.length} questions)`);
-      }
-    } catch (err: any) {
-      console.warn('Network call failed, using client generative synthesizer:', err);
-      // Client-side AI Generator: synthesize fresh questions with randomized choices & order
-      const sourceQuestions = (activeLesson.questions && activeLesson.questions.length > 0)
-        ? activeLesson.questions
-        : FALLBACK_LESSON_1.questions;
-
-      const generated = sourceQuestions.map((q, idx) => {
-        const indexed = q.options.map((opt: string, i: number) => ({
-          text: opt,
-          isCorrect: i === q.correctAnswer,
-        }));
-        for (let i = indexed.length - 1; i > 0; i--) {
-          const j = Math.floor(Math.random() * (i + 1));
-          [indexed[i], indexed[j]] = [indexed[j], indexed[i]];
-        }
-        const newCorrectIdx = indexed.findIndex((item: any) => item.isCorrect);
-        return {
-          ...q,
-          id: `ai-gen-${Date.now()}-${idx}-${Math.random().toString(36).substring(7)}`,
-          options: indexed.map((item: any) => item.text),
-          correctAnswer: newCorrectIdx,
-        };
-      }).sort(() => Math.random() - 0.5);
-
-      setLesson((prev) => (prev ? { ...prev, questions: generated } : prev));
-      setCurrentQuestionIdx(0);
-      setSelectedOption(null);
-      setSubmitted(false);
-      setIsCorrect(null);
-      setFeedback(null);
-      setHint(null);
-      setScore(0);
-      setQuizDone(false);
-      setAiNotice(`✨ Fresh AI questions generated for this session! (${generated.length} questions)`);
-    } finally {
-      setIsGeneratingAI(false);
-      setTimeout(() => setAiNotice(null), 8000);
-    }
-  }, []);
-
-  // ── Fetch lesson (adaptively filtered by student profile with fallback) ────
+  // Fetch Lesson from Express/MongoDB backend
   useEffect(() => {
-    setLessonLoading(true);
-    setLessonError('');
-    const stored = typeof window !== 'undefined' ? localStorage.getItem('adaptlearn_user') : null;
-    const user = stored ? JSON.parse(stored) : null;
-    const studentId = user?.studentId || '';
-    const query = studentId ? `?studentId=${encodeURIComponent(studentId)}` : '';
-
-    fetch(`/api/lessons/${params.lessonId}${query}`)
-      .then((r) => {
-        if (!r.ok) throw new Error(`API error: ${r.status}`);
-        return r.json();
-      })
-      .then((data) => {
-        if (!data || data.error || !data.title) {
-          throw new Error(data?.error || 'Invalid lesson data');
+    const fetchLessonData = async () => {
+      setLoading(true);
+      setLoadError(null);
+      try {
+        const [found, catalog] = await Promise.all([
+          apiClient.getLesson(lessonId, studentId),
+          apiClient.getLessons('limit=50'),
+        ]);
+        setLesson(found);
+        setAllLessons(Array.isArray(catalog?.data) ? catalog.data : []);
+        if (found.simplifiedContent) {
+          setSimplifiedText(found.simplifiedContent);
         }
-        // Parse options if they come as string
-        const parsed = {
-          ...data,
-          questions: (data.questions || []).map((q: any) => ({
-            ...q,
-            options: typeof q.options === 'string' ? JSON.parse(q.options) : q.options,
-          })),
-        };
-        setLesson(parsed);
-        generateFreshQuestions(parsed);
-      })
-      .catch((e) => {
-        console.warn('API fetch did not return lesson data, loading fallback chapter:', e);
-        const resolved = getChapterById(params.lessonId);
-        setLesson(resolved as any);
-        generateFreshQuestions(resolved as any);
-      })
-      .finally(() => setLessonLoading(false));
-  }, [params.lessonId, generateFreshQuestions]);
-
-  // ── Audio word highlight & Web Speech Synthesis ─────────────────────────
-  const currentText = lesson
-    ? simplifiedMode
-      ? lesson.simplifiedContent
-      : lesson.content
-    : '';
-  const words = React.useMemo(() => currentText.split(/\s+/).filter(Boolean), [currentText]);
-
-  const currentWordRef = React.useRef(0);
-  const isPlayingRef = React.useRef(isPlaying);
-  isPlayingRef.current = isPlaying;
-
-  // Keep track of current word position
-  useEffect(() => {
-    if (activeWordIndex >= 0) {
-      currentWordRef.current = activeWordIndex;
-    }
-  }, [activeWordIndex]);
-
-  // Function to start speaking from a given word index
-  const speakFromWord = React.useCallback(
-    (startIdx: number, speedRate: number) => {
-      if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-
-      window.speechSynthesis.cancel();
-
-      const startIndex = Math.max(0, Math.min(startIdx, words.length - 1));
-      const sliceWords = words.slice(startIndex);
-      const textToSpeak = sliceWords.join(' ');
-      if (!textToSpeak.trim()) {
-        setIsPlaying(false);
-        setActiveWordIndex(-1);
-        currentWordRef.current = 0;
-        return;
-      }
-
-      const utterance = new SpeechSynthesisUtterance(textToSpeak);
-      // Valid Web Speech API rate is 0.1 to 10.0 (typically 0.5 to 2.0)
-      utterance.rate = Math.max(0.5, Math.min(2.0, speedRate || 1.0));
-      utterance.pitch = 1.0;
-      utterance.lang = 'en-US';
-
-      // Map character boundaries to slice word indices
-      let searchPos = 0;
-      const wordOffsets: { start: number; end: number }[] = sliceWords.map((w) => {
-        const idx = textToSpeak.indexOf(w, searchPos);
-        const start = idx !== -1 ? idx : searchPos;
-        const end = start + w.length;
-        searchPos = end;
-        return { start, end };
-      });
-
-      let boundaryFired = false;
-      utterance.onboundary = (event) => {
-        if (event.name === 'word') {
-          boundaryFired = true;
-          const charIdx = event.charIndex;
-          const foundInSlice = wordOffsets.findIndex(
-            (o, i) => charIdx >= o.start && charIdx <= (wordOffsets[i + 1]?.start ?? o.end + 5)
-          );
-          if (foundInSlice !== -1) {
-            const absoluteWordIdx = startIndex + foundInSlice;
-            setActiveWordIndex(absoluteWordIdx);
-            currentWordRef.current = absoluteWordIdx;
+        if (studentId) {
+          try {
+            const ov = await apiClient.getStudentOverview(studentId);
+            setSpeechConsentGranted(Boolean(ov?.student?.speechRecognitionConsent));
+          } catch {
+            // Ignore secondary overview check
           }
         }
-      };
-
-      // Fallback timer if browser speech engine doesn't emit onboundary
-      let fallbackTimer: NodeJS.Timeout | null = null;
-      const intervalMs = Math.round(420 / (speedRate || 1.0));
-      const fallbackTimeout = setTimeout(() => {
-        if (!boundaryFired && isPlayingRef.current) {
-          fallbackTimer = setInterval(() => {
-            setActiveWordIndex((prev) => {
-              const next = prev < startIndex ? startIndex : prev + 1;
-              if (next >= words.length - 1) return words.length - 1;
-              currentWordRef.current = next;
-              return next;
-            });
-          }, intervalMs);
-        }
-      }, 400);
-
-      utterance.onend = () => {
-        setIsPlaying(false);
-        setActiveWordIndex(-1);
-        currentWordRef.current = 0;
-        clearTimeout(fallbackTimeout);
-        if (fallbackTimer) clearInterval(fallbackTimer);
-      };
-
-      utterance.onerror = (e) => {
-        if ((e as any).error !== 'interrupted' && (e as any).error !== 'canceled') {
-          console.warn('SpeechSynthesis error:', e);
-        }
-        clearTimeout(fallbackTimeout);
-        if (fallbackTimer) clearInterval(fallbackTimer);
-      };
-
-      // Small delay prevents Chromium cancel-speak race condition
-      const speakTimeout = setTimeout(() => {
-        if (isPlayingRef.current) {
-          window.speechSynthesis.speak(utterance);
-        }
-      }, 50);
-
-      return () => {
-        clearTimeout(speakTimeout);
-        clearTimeout(fallbackTimeout);
-        if (fallbackTimer) clearInterval(fallbackTimer);
-      };
-    },
-    [words]
-  );
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-
-    if (!isPlaying || !currentText) {
-      if ('speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
-      return;
-    }
-
-    const cleanup = speakFromWord(currentWordRef.current, settings.readingSpeed);
-
-    return () => {
-      cleanup?.();
-      if ('speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
+      } catch (err: any) {
+        setLoadError(err.message || 'Unable to load chapter from server.');
+      } finally {
+        setLoading(false);
       }
     };
-  }, [isPlaying, currentText, settings.readingSpeed, speakFromWord]);
+    fetchLessonData();
 
-  // ── Voice Recording & Oral Reading Accuracy Handlers ───────────────────────
-  const startRecording = React.useCallback(() => {
-    if (typeof window === 'undefined') return;
-    const SpeechRecognition =
-      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    return () => {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+      if (timerRef.current) clearInterval(timerRef.current);
+      if (recognitionRef.current) {
+        isRecordingRef.current = false;
+        try {
+          recognitionRef.current.stop();
+        } catch {}
+      }
+    };
+  }, [lessonId, studentId]);
 
-    if (!SpeechRecognition) {
-      alert('Speech recognition is not supported in this browser. Please try Google Chrome or Microsoft Edge.');
+  const activeContent: string = isSimplified && simplifiedText ? simplifiedText : lesson?.content || '';
+  const paragraphs = useMemo(
+    () =>
+      activeContent
+        .split(/\n+/)
+        .map((p) => p.trim())
+        .filter(Boolean),
+    [activeContent]
+  );
+
+  // Build paragraph-grouped words with global sequential index for karaoke sync
+  const { words, paragraphTokens } = useMemo(() => {
+    let globalIdx = 0;
+    const flatWords: string[] = [];
+    const grouped = paragraphs.map((para) => {
+      const tokens = para.split(/\s+/).filter(Boolean);
+      return tokens.map((token) => {
+        const idx = globalIdx++;
+        flatWords.push(token);
+        return { token, idx };
+      });
+    });
+    return { words: flatWords, paragraphTokens: grouped };
+  }, [paragraphs]);
+
+  // Synchronized TTS
+  const handleSpeak = () => {
+    setSpeechError(null);
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      setSpeechError('Text-to-Speech is not supported by this browser.');
       return;
     }
 
-    // Stop audio narration if active
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
+    if (isSpeaking && isPaused) {
+      window.speechSynthesis.resume();
+      setIsPaused(false);
+      return;
     }
-    setIsPlaying(false);
-    setActiveWordIndex(-1);
+    if (isSpeaking && !isPaused) {
+      window.speechSynthesis.pause();
+      setIsPaused(true);
+      return;
+    }
 
-    setSpokenTranscript('');
-    setAssessmentResult(null);
-    setShowScorecard(false);
-    setAccuracyNotice(null);
+    window.speechSynthesis.cancel();
+    if (timerRef.current) clearInterval(timerRef.current);
+
+    const text = activeContent;
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.rate = settings.readingSpeed || 1.0;
+
+    let currentCharBoundary = 0;
+    let boundaryTriggered = false;
+    const charOffsets: number[] = [];
+    let runningPos = 0;
+    for (const w of words) {
+      const foundPos = text.indexOf(w, runningPos);
+      const pos = foundPos !== -1 ? foundPos : runningPos;
+      charOffsets.push(pos);
+      runningPos = pos + w.length;
+    }
+
+    utterance.onboundary = (event: any) => {
+      boundaryTriggered = true;
+      if (event.name === 'word') {
+        currentCharBoundary = event.charIndex;
+        let idx = 0;
+        for (let i = 0; i < charOffsets.length; i++) {
+          if (charOffsets[i] <= currentCharBoundary + 2) idx = i;
+          else break;
+        }
+        setActiveWordIndex(idx);
+      }
+    };
 
     const startTime = Date.now();
-    setRecordingStartTime(startTime);
-    setIsRecording(true);
+    const estimatedMsPerWord = Math.round(375 / (settings.readingSpeed || 1.0));
+    timerRef.current = setInterval(() => {
+      if (!boundaryTriggered && !window.speechSynthesis.paused) {
+        const elapsed = Date.now() - startTime;
+        const wordPos = Math.min(words.length - 1, Math.floor(elapsed / estimatedMsPerWord));
+        setActiveWordIndex(wordPos);
+      }
+    }, 100);
+
+    utterance.onend = () => {
+      setIsSpeaking(false);
+      setIsPaused(false);
+      setActiveWordIndex(null);
+      if (timerRef.current) clearInterval(timerRef.current);
+    };
+
+    utterance.onerror = () => {
+      setIsSpeaking(false);
+      setIsPaused(false);
+      setActiveWordIndex(null);
+      if (timerRef.current) clearInterval(timerRef.current);
+    };
+
+    setIsSpeaking(true);
+    setIsPaused(false);
+    setActiveWordIndex(0);
+    window.speechSynthesis.speak(utterance);
+  };
+
+  const handleStopSpeaking = () => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    if (timerRef.current) clearInterval(timerRef.current);
+    setIsSpeaking(false);
+    setIsPaused(false);
+    setActiveWordIndex(null);
+  };
+
+  const handleSpeakWord = (rawWord: string) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const clean = rawWord.replace(/[.,\/#!$%\^&\*;:{}=\-_`~()?"']/g, '');
+    if (!clean) return;
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(clean);
+    u.rate = Math.max(0.7, (settings.readingSpeed || 1.0) - 0.1);
+    window.speechSynthesis.speak(u);
+  };
+
+  const handleExplainWord = async (rawWord: string, contextSentence: string) => {
+    const clean = rawWord.replace(/[.,\/#!$%\^&\*;:{}=\-_`~()?"']/g, '');
+    if (!clean || clean.length < 2) return;
+    handleSpeakWord(clean);
+
+    // Check local glossary first for instant response
+    const glossaryMatch = (lesson?.vocabularyGlossary || []).find(
+      (g: any) => (g.word || g.term)?.toLowerCase() === clean.toLowerCase()
+    );
+    if (glossaryMatch) {
+      setSelectedVocab({
+        word: glossaryMatch.word || glossaryMatch.term,
+        simpleDefinition: glossaryMatch.simpleDefinition,
+        exampleSentence: glossaryMatch.exampleSentence || glossaryMatch.example,
+      });
+      return;
+    }
+
+    setLoadingVocab(true);
+    try {
+      const res = await apiClient.explainVocabulary({
+        word: clean,
+        contextSentence,
+        studentId,
+      });
+      setSelectedVocab({
+        word: res.word || res.term || clean,
+        simpleDefinition: res.simpleDefinition,
+        syllableBreakdown: res.syllableBreakdown,
+        exampleSentence: res.exampleSentence,
+        pronunciationHint: res.pronunciationHint || res.memoryTip,
+      });
+    } catch {
+      setSelectedVocab({
+        word: clean,
+        simpleDefinition: 'Tap Read Aloud above to practice hearing this word in sentence context.',
+      });
+    } finally {
+      setLoadingVocab(false);
+    }
+  };
+
+  // AI Simplification
+  const handleToggleSimplify = async () => {
+    if (!isSimplified && !simplifiedText && lesson?.content) {
+      setSimplifying(true);
+      try {
+        const res = await apiClient.simplifyText({
+          text: lesson.content,
+          readingLevel: 'elementary',
+          studentId,
+        });
+        setSimplifiedText(res.simplifiedText);
+      } catch {
+        // Leave original text intact if unavailable
+      } finally {
+        setSimplifying(false);
+      }
+    }
+    setIsSimplified(!isSimplified);
+    handleStopSpeaking();
+  };
+
+  // Oral Reading Fluency Recording (requires explicit informed consent)
+  const beginSpeechRecording = () => {
+    setRecordingError(null);
+    const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setRecordingError(
+        'Microphone speech recognition requires a Chromium-based browser (Chrome or Edge). You can still use Audio playback and comprehension questions.'
+      );
+      return;
+    }
+
+    handleStopSpeaking();
+    setOralResult(null);
+    setOralSavedMsg(null);
+    setSpokenTranscript('');
+    finalTranscriptRef.current = '';
+    recStartTimeRef.current = Date.now();
 
     try {
-      const recognition = new SpeechRecognition();
+      const recognition = new SpeechRec();
       recognition.continuous = true;
       recognition.interimResults = true;
       recognition.lang = 'en-US';
 
       recognition.onresult = (event: any) => {
-        let transcript = '';
-        for (let i = 0; i < event.results.length; i++) {
-          transcript += event.results[i][0].transcript + ' ';
+        let interim = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const text = event.results[i][0].transcript;
+          if (event.results[i].isFinal) {
+            finalTranscriptRef.current += text + ' ';
+          } else {
+            interim += text;
+          }
         }
-        setSpokenTranscript(transcript);
-
-        const elapsed = (Date.now() - startTime) / 1000;
-        const evalRes = evaluateReading(words, transcript, elapsed);
-        setAssessmentResult(evalRes);
+        setSpokenTranscript((finalTranscriptRef.current + interim).trim());
       };
 
-      recognition.onerror = (e: any) => {
-        console.warn('Speech recognition warning:', e.error);
-        if (e.error === 'not-allowed') {
-          alert('Microphone access was denied. Please allow microphone permissions in your browser to test reading accuracy.');
+      recognition.onerror = (event: any) => {
+        if (event.error === 'not-allowed') {
+          setRecordingError('Microphone permission denied. Please enable mic access to use oral fluency evaluation.');
+          isRecordingRef.current = false;
+          setIsRecording(false);
+        } else if (event.error === 'audio-capture') {
+          setRecordingError('No working microphone was detected on this device.');
+          isRecordingRef.current = false;
           setIsRecording(false);
         }
       };
 
       recognition.onend = () => {
-        // Recognition ended
+        if (isRecordingRef.current) {
+          try {
+            recognition.start();
+          } catch {
+            isRecordingRef.current = false;
+            setIsRecording(false);
+          }
+        }
       };
 
       recognitionRef.current = recognition;
+      isRecordingRef.current = true;
+      setIsRecording(true);
       recognition.start();
-    } catch (err) {
-      console.error('Error starting recognition:', err);
+    } catch (err: any) {
+      setRecordingError(err.message || 'Could not start speech recognition.');
       setIsRecording(false);
     }
-  }, [words]);
+  };
 
-  const stopRecording = React.useCallback(() => {
+  const handleMicClick = () => {
+    if (isRecording) {
+      stopRecordingAndEvaluate();
+      return;
+    }
+    if (!speechConsentGranted) {
+      setShowConsentPrompt(true);
+      return;
+    }
+    beginSpeechRecording();
+  };
+
+  const handleAcceptSpeechConsent = async () => {
+    setSpeechConsentGranted(true);
+    setShowConsentPrompt(false);
+    if (isAuthenticated && studentId) {
+      try {
+        await apiClient.updateConsent({ speechRecognitionConsent: true });
+      } catch {}
+    }
+    beginSpeechRecording();
+  };
+
+  const stopRecordingAndEvaluate = async () => {
+    isRecordingRef.current = false;
+    setIsRecording(false);
     if (recognitionRef.current) {
       try {
         recognitionRef.current.stop();
       } catch {}
     }
-    setIsRecording(false);
 
-    const elapsed = recordingStartTime ? Math.max(1, (Date.now() - recordingStartTime) / 1000) : 5;
-    const finalResult = evaluateReading(words, spokenTranscript, elapsed);
-    setAssessmentResult(finalResult);
-    setShowScorecard(true);
-  }, [words, spokenTranscript, recordingStartTime]);
+    const durSec = Math.max(1, (Date.now() - recStartTimeRef.current) / 1000);
+    const spoken = (finalTranscriptRef.current + ' ' + spokenTranscript).trim();
+    const res = evaluateReading(words, spoken, durSec);
+    setOralResult(res);
 
-  const handleSaveAccuracy = async () => {
-    if (!assessmentResult) return;
-    setIsSyncingAccuracy(true);
-    try {
-      const stored = typeof window !== 'undefined' ? localStorage.getItem('adaptlearn_user') : null;
-      const user = stored ? JSON.parse(stored) : null;
-      const studentId = user?.studentId || '';
-
-      if (studentId) {
-        await fetch(`/api/students/${studentId}/reading-accuracy`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            readingAccuracy: assessmentResult.accuracy,
-            wordsPerMinute: assessmentResult.wordsPerMinute,
-            lessonId: lesson?.id,
-          }),
+    if (isAuthenticated && studentId && (lesson?.id || lesson?._id)) {
+      setSavingOralSession(true);
+      try {
+        await apiClient.recordReadingSession({
+          studentId,
+          lessonId: String(lesson.id || lesson._id),
+          modalityUsed: isSpeaking ? 'AUDIO_TEXT' : 'HIGHLIGHTED_TEXT',
+          readingSpeed: settings.readingSpeed,
+          pageTint: settings.pageTint,
+          simplifiedModeUsed: isSimplified,
+          lineFocusUsed: settings.lineFocus,
+          durationSeconds: Math.round(durSec),
+          wordsTotal: res.totalWords,
+          wordsMatched: res.matchedCount,
+          oralAccuracy: res.accuracy,
+          wordsPerMinute: res.wordsPerMinute,
+          missedWords: res.missedWords.slice(0, 20),
+          speechConsentGiven: true,
+          completed: false,
         });
+        setOralSavedMsg('Fluency score synced to MongoDB (raw audio never uploaded).');
+      } catch (err: any) {
+        setOralSavedMsg(err.message || 'Could not sync fluency metrics.');
+      } finally {
+        setSavingOralSession(false);
       }
-
-      setAccuracyNotice(`🎯 Saved! Reading accuracy (${assessmentResult.accuracy}%) updated your adaptive learner profile.`);
-      setTimeout(() => setShowScorecard(false), 2500);
-    } catch {
-      setAccuracyNotice(`Saved locally! Accuracy score: ${assessmentResult.accuracy}%.`);
-    } finally {
-      setIsSyncingAccuracy(false);
     }
   };
 
-  const speakWord = (word: string) => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    window.speechSynthesis.cancel();
-    const clean = word.replace(/[^a-zA-Z]/g, '');
-    const utter = new SpeechSynthesisUtterance(clean);
-    utter.rate = 0.8;
-    utter.lang = 'en-US';
-    window.speechSynthesis.speak(utter);
-  };
-
-  // ── Handlers ─────────────────────────────────────────────────────────────
-  const handleToggleSimplify = () => {
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
-    setIsPlaying(false);
-    setActiveWordIndex(-1);
-    currentWordRef.current = 0;
-    setIsSimplifying(true);
-    setTimeout(() => { setSimplifiedMode(!simplifiedMode); setIsSimplifying(false); }, 600);
-  };
-
-  const currentQuestion: Question | undefined = lesson?.questions[currentQuestionIdx];
+  // Quiz Handlers
+  const currentQuestions = lesson?.questions || [];
+  const currentQ = currentQuestions[currentQIndex];
 
   const handleSubmitAnswer = async () => {
-    if (selectedOption === null || !currentQuestion || !lesson) return;
-    const responseTimeMs = Date.now() - startTime;
-    const correct = selectedOption === currentQuestion.correctAnswer;
+    if (chosenOption === null || !currentQ) return;
+
+    const correctIdx = currentQ.correctAnswer ?? currentQ.correctOption ?? 0;
+    const correct = chosenOption === correctIdx;
+    const responseTimeMs = Math.max(500, Date.now() - questionStartTime);
+
     setIsCorrect(correct);
-    setSubmitted(true);
-    if (correct) {
-      setScore((s) => s + 1);
-      setFeedback(currentQuestion.explanation);
-    } else {
-      setFeedback(currentQuestion.simplifiedExplanation || currentQuestion.explanation);
+    setIsSubmitted(true);
+
+    if (!correct) {
       setRetryCount((r) => r + 1);
-    }
-
-    // Submit attempt to backend
-    try {
-      const stored = localStorage.getItem('adaptlearn_user');
-      const user = stored ? JSON.parse(stored) : null;
-      const studentId = user?.studentId;
-      if (studentId) {
-        await fetch('/api/attempts', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${localStorage.getItem('adaptlearn_token')}`,
-          },
-          body: JSON.stringify({
+      if (isAuthenticated && studentId) {
+        try {
+          const hint = await apiClient.generateHint({
+            questionText: currentQ.questionText,
+            concept: lesson.title,
+            errorCount: retryCount + 1,
             studentId,
-            lessonId: lesson.id,
-            questionId: currentQuestion.id,
-            chosenOption: selectedOption,
-            isCorrect: correct,
-            responseTimeMs,
-            modalityUsed: 'AUDIO_TEXT',
-            hintUsed: hint !== null,
-            retryCount,
-            engineType: 'ML_ADAPTIVE',
-          }),
-        });
+          });
+          setHintText(hint.hintText);
+        } catch {
+          setHintText(currentQ.hintText || 'Re-read the highlighted paragraph carefully.');
+        }
+      } else {
+        setHintText(currentQ.hintText || 'Re-read the passage carefully.');
       }
-    } catch { /* silent */ }
-  };
-
-  const handleNextQuestion = () => {
-    if (!lesson) return;
-    if (currentQuestionIdx < lesson.questions.length - 1) {
-      setCurrentQuestionIdx((i) => i + 1);
-      setSelectedOption(null);
-      setSubmitted(false);
-      setIsCorrect(null);
-      setFeedback(null);
-      setHint(null);
     } else {
-      setQuizDone(true);
+      setScoreStats((prev) => ({ correct: prev.correct + 1, total: prev.total + 1 }));
     }
-  };
 
-  const handleGenerateAIQuestions = () => {
-    generateFreshQuestions(lesson);
-  };
-
-  // ── Auto-save completed lesson when quiz completes ────────────────────────
-  useEffect(() => {
-    if (quizDone && typeof window !== 'undefined' && lesson) {
+    if (isAuthenticated && studentId && (lesson?.id || lesson?._id) && (currentQ?.id || currentQ?._id)) {
       try {
-        const raw = localStorage.getItem('adaptlearn_completed_lessons');
-        const list = raw ? JSON.parse(raw) : [];
-        if (!list.includes(lesson.id)) list.push(lesson.id);
-        if (lesson.slug && !list.includes(lesson.slug)) list.push(lesson.slug);
-        if (!list.includes(params.lessonId)) list.push(params.lessonId);
-        localStorage.setItem('adaptlearn_completed_lessons', JSON.stringify(list));
-      } catch {}
+        await apiClient.submitAttempt({
+          studentId,
+          lessonId: String(lesson.id || lesson._id),
+          questionId: String(currentQ.id || currentQ._id),
+          chosenOption,
+          isCorrect: correct,
+          responseTimeMs,
+          modalityUsed: isSpeaking ? 'AUDIO_TEXT' : settings.highlightReading ? 'HIGHLIGHTED_TEXT' : 'TEXT',
+          hintUsed: Boolean(hintText),
+          retryCount,
+          engineType: 'ML_ADAPTIVE',
+        });
+      } catch {
+        // Do not block UI progression
+      }
     }
-  }, [quizDone, lesson, params.lessonId]);
+  };
 
-  // ── Loading / Error States ────────────────────────────────────────────────
-  if (lessonLoading) {
+  const handleNextQuestion = async () => {
+    if (currentQIndex < currentQuestions.length - 1) {
+      setCurrentQIndex((i) => i + 1);
+      setChosenOption(null);
+      setIsSubmitted(false);
+      setIsCorrect(false);
+      setHintText(null);
+      setQuestionStartTime(Date.now());
+      setRetryCount(0);
+    } else {
+      setIsComplete(true);
+      const quizAccuracy =
+        currentQuestions.length > 0
+          ? Math.round((scoreStats.correct / currentQuestions.length) * 100)
+          : 80;
+      const totalReadSeconds = Math.max(10, Math.round((Date.now() - studyStartMsRef.current) / 1000));
+
+      if (isAuthenticated && studentId && (lesson?.id || lesson?._id)) {
+        try {
+          const sessionRes = await apiClient.recordReadingSession({
+            studentId,
+            lessonId: String(lesson.id || lesson._id),
+            modalityUsed: isSpeaking ? 'AUDIO_TEXT' : 'HIGHLIGHTED_TEXT',
+            readingSpeed: settings.readingSpeed,
+            pageTint: settings.pageTint,
+            simplifiedModeUsed: isSimplified,
+            lineFocusUsed: settings.lineFocus,
+            durationSeconds: totalReadSeconds,
+            oralAccuracy: oralResult?.accuracy,
+            wordsPerMinute: oralResult?.wordsPerMinute,
+            speechConsentGiven: speechConsentGranted,
+            completed: true,
+            engineType: 'ML_ADAPTIVE',
+          });
+          const [fb, rec] = await Promise.all([
+            apiClient.generateFeedback({
+              accuracy: quizAccuracy,
+              oralAccuracy: oralResult?.accuracy,
+              difficulty: lesson.difficulty || 'MEDIUM',
+              studentId,
+            }),
+            sessionRes?.recommendation
+              ? Promise.resolve(sessionRes.recommendation)
+              : apiClient.getRecommendation(studentId, 'ML_ADAPTIVE'),
+          ]);
+          setPersonalizedFeedback(fb.feedbackText || fb.feedback || null);
+          setNextRecommendation(rec);
+        } catch {
+          // Graceful non-blocking completion
+        }
+      }
+    }
+  };
+
+  const handleRefreshQuestions = async () => {
+    if (!isAuthenticated || !lesson?.content) return;
+    setGeneratingQuestions(true);
+    try {
+      const res = await apiClient.generateQuestions({
+        lessonId: String(lesson.id || lesson._id),
+        lessonText: lesson.content,
+        lessonTitle: lesson.title,
+        difficulty: lesson.difficulty || 'MEDIUM',
+        studentId,
+      });
+      if (Array.isArray(res?.questions) && res.questions.length > 0) {
+        setLesson((prev: any) => ({ ...prev, questions: res.questions }));
+        setCurrentQIndex(0);
+        setChosenOption(null);
+        setIsSubmitted(false);
+        setHintText(null);
+      }
+    } finally {
+      setGeneratingQuestions(false);
+    }
+  };
+
+  // Comfort & Typography classes
+  const getTintClass = () => {
+    switch (settings.pageTint) {
+      case 'cream':
+        return 'bg-[#FDF6E3] text-[#1E1B18] border-[#EAE0C8]';
+      case 'sage':
+        return 'bg-[#EFF6EE] text-[#1A2E22] border-[#CDE0CC]';
+      case 'blue':
+        return 'bg-[#EDF5FA] text-[#14253D] border-[#C9DCEB]';
+      case 'night':
+        return 'bg-[#0E142B] text-[#FAF7F0] border-[#24315E]';
+      default:
+        return 'bg-white dark:bg-navy-900 text-navy-900 dark:text-ivory-100 border-ivory-300 dark:border-navy-700';
+    }
+  };
+
+  const getFontClass = () => {
+    if (settings.fontFamily === 'OpenDyslexic') return 'font-opendyslexic';
+    if (settings.fontFamily === 'Lexend') return 'font-lexend';
+    if (settings.fontFamily === 'Inter') return 'font-sans';
+    return 'font-sans';
+  };
+
+  const getSizeClass = () => {
+    if (settings.fontSize === 'small') return 'text-base';
+    if (settings.fontSize === 'large') return 'text-xl';
+    if (settings.fontSize === 'extra-large') return 'text-2xl';
+    return 'text-lg';
+  };
+
+  const getLetterClass = () => {
+    if (settings.letterSpacing === 'wide') return 'letter-spacing-wide';
+    if (settings.letterSpacing === 'extra-wide') return 'letter-spacing-extra-wide';
+    return '';
+  };
+
+  const getWordSpacingClass = () => {
+    if (settings.wordSpacing === 'wide') return 'word-spacing-wide';
+    if (settings.wordSpacing === 'extra-wide') return 'word-spacing-extra-wide';
+    return '';
+  };
+
+  const getLineSpacingClass = () => {
+    if (settings.lineSpacing === 'comfortable') return 'line-spacing-comfortable';
+    if (settings.lineSpacing === 'large') return 'line-spacing-large';
+    return 'leading-relaxed';
+  };
+
+  const getWidthClass = () => {
+    if (settings.readingWidth === 'narrow') return 'reading-width-narrow';
+    if (settings.readingWidth === 'wide') return 'reading-width-wide';
+    return 'reading-width-comfortable';
+  };
+
+  // Next uncompleted lesson in catalog
+  const currentIdxInCatalog = allLessons.findIndex(
+    (l) => String(l.id || l._id) === String(lesson?.id || lesson?._id) || l.slug === lessonId
+  );
+  const nextChapter =
+    currentIdxInCatalog >= 0 && currentIdxInCatalog + 1 < allLessons.length
+      ? allLessons[currentIdxInCatalog + 1]
+      : allLessons[0];
+
+  if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
-        <div className="flex flex-col items-center gap-3 text-slate-500">
+      <div className="min-h-screen flex flex-col bg-ivory-100 dark:bg-navy-950">
+        <Navbar />
+        <div className="flex-1 flex flex-col items-center justify-center p-12 gap-3 text-slate-500">
           <Loader2 className="w-8 h-8 animate-spin text-brand-600" />
-          <p className="text-sm font-semibold">Loading lesson…</p>
+          <p className="text-sm font-bold">Loading Dyslexia-First Reading Studio...</p>
         </div>
       </div>
     );
   }
 
-  if (lessonError || !lesson) {
+  if (loadError || !lesson) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
-        <div className="text-center space-y-3">
-          <AlertCircle className="w-10 h-10 text-rose-500 mx-auto" />
-          <p className="font-bold text-slate-700">Lesson not found</p>
-          <p className="text-xs text-slate-500">{lessonError}</p>
-          <Link href="/student" className="text-brand-600 text-sm font-semibold hover:underline">
-            ← Back to Dashboard
+      <div className="min-h-screen flex flex-col bg-ivory-100 dark:bg-navy-950">
+        <Navbar />
+        <div className="flex-1 max-w-xl mx-auto p-12 flex flex-col items-center justify-center text-center gap-4">
+          <AlertCircle className="w-10 h-10 text-red-500" />
+          <h1 className="font-display text-2xl font-bold">Could not open chapter</h1>
+          <p className="text-sm text-slate-500">{loadError || 'Chapter not found.'}</p>
+          <Link href="/student" className="px-5 py-2.5 rounded-xl bg-brand-600 text-white text-xs font-bold">
+            Return to Student Portal
           </Link>
         </div>
       </div>
     );
   }
 
-  // ── Quiz Complete Screen ──────────────────────────────────────────────────
-  if (quizDone) {
-    const total = lesson.questions.length;
-    const pct = Math.round((score / total) * 100);
-    const nextChapter = getNextChapter(params.lessonId);
-
-    return (
-      <div className="min-h-screen flex flex-col bg-slate-50">
-        <Navbar />
-        <main className="flex-1 flex items-center justify-center p-8">
-          <div className="linguapath-card p-10 max-w-md w-full text-center space-y-6">
-            <div className="w-16 h-16 rounded-full bg-emerald-100 flex items-center justify-center mx-auto">
-              <CheckCircle2 className="w-8 h-8 text-emerald-600" />
-            </div>
-            <h2 className="text-2xl font-extrabold text-slate-900">Lesson Complete! 🎉</h2>
-            <p className="text-slate-600 text-sm">You scored <strong>{score}/{total}</strong> ({pct}%)</p>
-            <div className="w-full h-3 bg-slate-100 rounded-full overflow-hidden">
-              <div className="h-full bg-gradient-to-r from-emerald-400 to-teal-500 rounded-full transition-all" style={{ width: `${pct}%` }} />
-            </div>
-            <p className="text-xs text-slate-500">
-              {pct >= 80 ? 'Excellent work! You mastered this chapter.' : pct >= 60 ? 'Good effort. Keep practising!' : 'Great try! The AI will adapt your next lesson.'}
-            </p>
-
-            <div className="space-y-3 pt-2">
-              <Link
-                href={`/student/learn/${nextChapter.slug || nextChapter.id}`}
-                className="w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg transition-all hover:scale-[1.02]"
-              >
-                <span>Continue to Next: {nextChapter.title.split(':')[0]}</span>
-                <ArrowRight className="w-4 h-4" />
-              </Link>
-              <Link
-                href="/student"
-                className="block w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition-all"
-              >
-                Return to Dashboard
-              </Link>
-            </div>
-          </div>
-        </main>
-        <Footer />
-      </div>
-    );
-  }
-
-  // ── Main Learning Studio ──────────────────────────────────────────────────
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+    <div className="min-h-screen flex flex-col bg-ivory-100 dark:bg-navy-950 text-navy-900 dark:text-ivory-100 pb-24">
       <Navbar />
 
-      {/* Sticky progress bar */}
-      <div className="bg-white border-b border-slate-200 sticky top-20 z-30">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-between">
-          <Link href="/student" className="text-xs font-semibold text-slate-600 hover:text-brand-600 flex items-center gap-1">
-            <ChevronLeft className="w-4 h-4" /> Back to Dashboard
-          </Link>
-          <div className="flex items-center gap-3 text-xs">
-            <span className="text-slate-500 font-semibold">
-              Question {lesson.questions.length > 0 ? currentQuestionIdx + 1 : 0}/{lesson.questions.length}
-            </span>
-            <div className="w-32 h-2 bg-slate-100 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-brand-600 rounded-full"
-                style={{ width: lesson.questions.length > 0 ? `${((currentQuestionIdx) / lesson.questions.length) * 100}%` : '0%' }}
-              />
+      <main className="flex-1 max-w-6xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+        {/* Top Studio Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <Link
+              href="/student"
+              className="p-2 rounded-xl bg-white dark:bg-navy-900 border border-ivory-300 dark:border-navy-700 hover:border-brand-500"
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </Link>
+            <div>
+              <div className="flex items-center gap-2 text-[11px] font-bold text-slate-500">
+                <span className="text-brand-600">{lesson.course?.title || 'Adaptive Reading'}</span>
+                <span>·</span>
+                <span className="uppercase">{lesson.difficulty}</span>
+              </div>
+              <h1 className="font-display text-xl sm:text-2xl font-bold">{lesson.title}</h1>
             </div>
           </div>
-        </div>
-      </div>
 
-      <main className="flex-1 max-w-5xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-8 space-y-8">
-
-        {/* Lesson Title */}
-        <div className="linguapath-card p-6 bg-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div>
-            <span className="text-xs font-bold text-brand-600 uppercase tracking-wider block">
-              {lesson.course?.category || 'Language Arts'} • {lesson.difficulty}
-            </span>
-            <h1 className="text-2xl font-extrabold text-slate-900">{lesson.title}</h1>
-            <p className="text-xs text-slate-500 mt-1">{lesson.summary}</p>
-          </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
-              onClick={() => updateSettings({ fontSize: settings.fontSize === 'large' ? 'medium' : 'large' })}
-              className="px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-bold text-slate-700 hover:bg-slate-100"
+              type="button"
+              onClick={() => setShowStudioControls(!showStudioControls)}
+              className="px-3.5 py-2 rounded-xl bg-white dark:bg-navy-900 border border-ivory-300 dark:border-navy-700 text-xs font-bold flex items-center gap-1.5"
             >
-              Font: {settings.fontSize.toUpperCase()}
+              <Sliders className="w-3.5 h-3.5 text-brand-600" />
+              Reading Comfort
             </button>
+
             <button
+              type="button"
               onClick={handleToggleSimplify}
-              disabled={isSimplifying}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 border ${simplifiedMode
-                  ? 'bg-amber-500 text-white border-amber-500'
-                  : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
-                }`}
+              disabled={simplifying}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition-all ${
+                isSimplified
+                  ? 'bg-cyanInsight-500 text-white border-cyanInsight-500'
+                  : 'bg-white dark:bg-navy-900 border-ivory-300 dark:border-navy-700'
+              }`}
             >
-              <Sparkles className="w-3.5 h-3.5" />
-              {simplifiedMode ? 'Simplified ON' : 'Simplify Text'}
+              {simplifying ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 text-brand-600" />}
+              {isSimplified ? 'Simplified ON' : 'Simplify Text'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => updateSettings({ paragraphFocus: !settings.paragraphFocus })}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 ${
+                settings.paragraphFocus
+                  ? 'bg-brand-600 text-white border-brand-600'
+                  : 'bg-white dark:bg-navy-900 border-ivory-300 dark:border-navy-700'
+              }`}
+            >
+              <Eye className="w-3.5 h-3.5" />
+              Paragraph Focus
+            </button>
+
+            <button
+              type="button"
+              onClick={handleMicClick}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 ${
+                isRecording
+                  ? 'bg-red-600 text-white border-red-600'
+                  : 'bg-white dark:bg-navy-900 border-ivory-300 dark:border-navy-700'
+              }`}
+            >
+              <Mic className="w-3.5 h-3.5" />
+              {isRecording ? 'Stop Fluency Mic' : 'Read Aloud Check'}
             </button>
           </div>
         </div>
 
-        {/* Reading Area */}
-        <div className="linguapath-card p-8 bg-white space-y-8 shadow-xl border-brand-100">
-
-          {/* Audio Controls */}
-          <div className="p-4 rounded-2xl bg-brand-50/80 border border-brand-100 flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <button
-                onClick={() => setIsPlaying(!isPlaying)}
-                className="w-12 h-12 rounded-xl bg-brand-600 hover:bg-brand-700 text-white flex items-center justify-center shadow-md transition-transform hover:scale-105"
-              >
-                {isPlaying ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5 fill-current ml-0.5" />}
-              </button>
-              <button
-                onClick={() => {
-                  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-                    window.speechSynthesis.cancel();
-                  }
-                  setIsPlaying(false);
-                  setActiveWordIndex(-1);
-                  currentWordRef.current = 0;
-                }}
-                className="p-2.5 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-white/60"
-                title="Reset to beginning"
-              >
-                <RotateCcw className="w-4 h-4" />
-              </button>
-              <div>
-                <span className="text-xs font-bold text-brand-900 flex items-center gap-1">
-                  <Volume2 className="w-3.5 h-3.5 text-brand-600" /> Bimodal Audio Narration
-                </span>
-                <span className="text-[11px] text-slate-500">Synchronized word highlighting active</span>
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5 text-xs">
-              <span className="text-slate-500 font-semibold">Speed:</span>
-              {[0.5, 0.75, 1.0, 1.25, 1.5].map((spd) => (
-                <button
-                  key={spd}
-                  onClick={() => updateSettings({ readingSpeed: spd })}
-                  className={`px-2.5 py-1 rounded-md font-bold transition-all ${settings.readingSpeed === spd
-                      ? 'bg-brand-600 text-white shadow-sm'
-                      : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+        {/* Inline Reading Comfort Ribbon */}
+        {showStudioControls && (
+          <div className="editorial-card p-4 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 text-xs">
+            <div>
+              <span className="text-[10px] font-bold uppercase text-slate-500 block mb-1">Background Tint</span>
+              <div className="flex gap-1.5">
+                {([
+                  { k: 'cream', bg: '#FDF6E3', label: 'Warm Cream' },
+                  { k: 'sage', bg: '#EFF6EE', label: 'Sage' },
+                  { k: 'blue', bg: '#EDF5FA', label: 'Cloud Blue' },
+                  { k: 'night', bg: '#0E142B', label: 'Night' },
+                ] as const).map((t) => (
+                  <button
+                    type="button"
+                    key={t.k}
+                    title={t.label}
+                    onClick={() => updateSettings({ pageTint: t.k })}
+                    style={{ backgroundColor: t.bg }}
+                    className={`w-7 h-7 rounded-full border-2 ${
+                      settings.pageTint === t.k ? 'border-brand-600 scale-110' : 'border-slate-300'
                     }`}
-                >
-                  {spd}x
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Oral Reading Accuracy Toolbar */}
-          <div className="p-4 rounded-2xl bg-gradient-to-r from-rose-50 via-pink-50 to-amber-50 border border-rose-200/80 flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              {!isRecording ? (
-                <button
-                  onClick={startRecording}
-                  className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs flex items-center gap-2 shadow-md transition-all hover:scale-105"
-                  title="Read passage aloud into your microphone to test your accuracy & fluency speed"
-                >
-                  <Mic className="w-4 h-4 text-white" />
-                  <span>Start Reading Aloud 🎙️</span>
-                </button>
-              ) : (
-                <div className="flex items-center gap-2">
-                  <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-rose-600 text-white font-bold text-xs shadow-md animate-pulse">
-                    <span className="w-2.5 h-2.5 rounded-full bg-white animate-ping" />
-                    <span>Listening... Speak clearly</span>
-                  </div>
-                  <button
-                    onClick={stopRecording}
-                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-md transition-all"
-                  >
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>Finish & Check Accuracy</span>
-                  </button>
-                </div>
-              )}
-              <div>
-                <span className="text-xs font-bold text-slate-900 flex items-center gap-1">
-                  <Activity className="w-3.5 h-3.5 text-rose-600" /> Oral Reading Fluency & Accuracy
-                </span>
-                <span className="text-[11px] text-slate-600">
-                  {isRecording
-                    ? `Words matched: ${assessmentResult?.matchedCount || 0}/${words.length} (${assessmentResult?.accuracy || 0}%)`
-                    : assessmentResult
-                    ? `Last attempt: ${assessmentResult.accuracy}% accuracy (${assessmentResult.wordsPerMinute} WPM)`
-                    : 'Read into microphone to evaluate accuracy and WPM rate'}
-                </span>
-              </div>
-            </div>
-
-            {assessmentResult && !isRecording && (
-              <button
-                onClick={() => setShowScorecard(true)}
-                className="px-3.5 py-1.5 rounded-lg bg-white border border-rose-200 text-rose-700 font-bold text-xs flex items-center gap-1.5 hover:bg-rose-50 shadow-2xs"
-              >
-                <Award className="w-3.5 h-3.5 text-amber-500" />
-                <span>View Scorecard ({assessmentResult.accuracy}%)</span>
-              </button>
-            )}
-          </div>
-
-          {/* Accuracy Notice */}
-          {accuracyNotice && (
-            <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-900 flex items-center gap-2 animate-in fade-in shadow-2xs">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>{accuracyNotice}</span>
-            </div>
-          )}
-
-          {/* Text Display with Dynamic Color Highlighting */}
-          <div
-            className={`p-6 rounded-2xl bg-slate-50/70 border border-slate-200/80 leading-relaxed font-opendyslexic tracking-wide transition-all ${
-              settings.fontSize === 'small'
-                ? 'text-sm'
-                : settings.fontSize === 'medium'
-                ? 'text-base sm:text-lg'
-                : settings.fontSize === 'large'
-                ? 'text-xl'
-                : 'text-2xl'
-            }`}
-          >
-            {words.map((word, idx) => {
-              const status = assessmentResult?.wordStatuses[idx]?.status;
-              const isMatched = status === 'matched';
-              const isMissed = status === 'missed';
-
-              return (
-                <span
-                  key={idx}
-                  className={`inline-block px-1 py-0.5 rounded transition-all duration-150 ${
-                    activeWordIndex === idx
-                      ? 'bg-amber-300 text-slate-900 font-extrabold scale-110 shadow-xs'
-                      : isMatched
-                      ? 'bg-emerald-100 text-emerald-950 font-bold border-b-2 border-emerald-500'
-                      : isMissed
-                      ? 'bg-rose-100 text-rose-900 border-b-2 border-rose-400 line-through decoration-rose-400 cursor-pointer'
-                      : 'text-slate-800'
-                  }`}
-                  title={isMatched ? 'Correctly read!' : isMissed ? 'Click to hear pronunciation' : undefined}
-                  onClick={() => {
-                    if (isMissed) speakWord(word);
-                  }}
-                >
-                  {word}{' '}
-                </span>
-              );
-            })}
-          </div>
-
-          {/* Oral Reading Fluency Scorecard Modal / Panel */}
-          {showScorecard && assessmentResult && (
-            <div className="p-6 rounded-2xl bg-gradient-to-br from-indigo-950 via-slate-900 to-slate-900 text-white shadow-2xl border border-indigo-500/30 space-y-5 animate-in fade-in">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-                <div className="flex items-center gap-2">
-                  <Award className="w-5 h-5 text-amber-400" />
-                  <h3 className="text-base font-extrabold text-white">Oral Reading Accuracy Scorecard</h3>
-                </div>
-                <button
-                  onClick={() => setShowScorecard(false)}
-                  className="text-slate-400 hover:text-white text-xs font-bold px-2 py-1 rounded bg-slate-800 hover:bg-slate-700"
-                >
-                  ✕ Close
-                </button>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                <div className="p-4 rounded-xl bg-slate-800/80 border border-slate-700/60 text-center">
-                  <span className="text-[11px] uppercase tracking-wider text-slate-400 font-bold block mb-1">Accuracy</span>
-                  <span className={`text-2xl font-black ${
-                    assessmentResult.accuracy >= 85
-                      ? 'text-emerald-400'
-                      : assessmentResult.accuracy >= 70
-                      ? 'text-amber-400'
-                      : 'text-rose-400'
-                  }`}>
-                    {assessmentResult.accuracy}%
-                  </span>
-                </div>
-                <div className="p-4 rounded-xl bg-slate-800/80 border border-slate-700/60 text-center">
-                  <span className="text-[11px] uppercase tracking-wider text-slate-400 font-bold block mb-1">Fluency Rate</span>
-                  <span className="text-2xl font-black text-cyan-400">{assessmentResult.wordsPerMinute} <span className="text-xs font-semibold text-slate-400">WPM</span></span>
-                </div>
-                <div className="p-4 rounded-xl bg-slate-800/80 border border-slate-700/60 text-center">
-                  <span className="text-[11px] uppercase tracking-wider text-slate-400 font-bold block mb-1">Words Read</span>
-                  <span className="text-2xl font-black text-purple-400">{assessmentResult.matchedCount} / {assessmentResult.totalWords}</span>
-                </div>
-                <div className="p-4 rounded-xl bg-slate-800/80 border border-slate-700/60 text-center">
-                  <span className="text-[11px] uppercase tracking-wider text-slate-400 font-bold block mb-1">Duration</span>
-                  <span className="text-2xl font-black text-amber-400">{assessmentResult.durationSeconds}s</span>
-                </div>
-              </div>
-
-              {assessmentResult.missedWords.length > 0 && (
-                <div className="space-y-2">
-                  <span className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
-                    💡 Click any missed word to hear proper pronunciation:
-                  </span>
-                  <div className="flex flex-wrap gap-2">
-                    {assessmentResult.missedWords.slice(0, 10).map((w, i) => (
-                      <button
-                        key={i}
-                        onClick={() => speakWord(w)}
-                        className="px-2.5 py-1 rounded-lg bg-rose-950/60 border border-rose-800/50 text-rose-300 hover:bg-rose-900/60 text-xs font-semibold flex items-center gap-1 transition-all"
-                        title="Click to hear pronunciation"
-                      >
-                        <Volume2 className="w-3 h-3 text-rose-400" />
-                        <span>{w}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
-                <span className="text-xs text-slate-400">
-                  {assessmentResult.accuracy >= 85
-                    ? '🌟 Outstanding fluency! Ready for more challenging texts.'
-                    : assessmentResult.accuracy >= 65
-                    ? '👍 Good oral pacing! Practicing missed words will improve mastery.'
-                    : '💪 Great try! Listen with Bimodal Audio and read aloud again.'}
-                </span>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={startRecording}
-                    className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs flex items-center gap-1.5 transition-all"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    <span>Try Again</span>
-                  </button>
-                  <button
-                    onClick={handleSaveAccuracy}
-                    disabled={isSyncingAccuracy}
-                    className="px-5 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-bold text-xs flex items-center gap-2 shadow-md transition-all disabled:opacity-50"
-                  >
-                    <Check className="w-4 h-4" />
-                    <span>{isSyncingAccuracy ? 'Syncing...' : 'Sync with AI Profile'}</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Quiz Section */}
-          {currentQuestion && (
-            <div className="pt-6 border-t border-slate-200 space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                <h3 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
-                  <HelpCircle className="w-5 h-5 text-brand-600 shrink-0" />
-                  <span>Q{currentQuestionIdx + 1}: {currentQuestion.questionText}</span>
-                </h3>
-                <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
-                  <button
-                    onClick={handleGenerateAIQuestions}
-                    disabled={isGeneratingAI}
-                    className="text-xs font-bold text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all shadow-xs disabled:opacity-50"
-                    title="Generate brand new AI questions tailored to this text"
-                  >
-                    <Sparkles className={`w-3.5 h-3.5 text-indigo-600 ${isGeneratingAI ? 'animate-spin' : ''}`} />
-                    {isGeneratingAI ? 'Generating...' : 'Fresh AI Questions ✨'}
-                  </button>
-                  <button
-                    onClick={() => setHint(currentQuestion.simplifiedExplanation || 'Read the passage carefully to find the answer.')}
-                    className="text-xs font-semibold text-amber-700 hover:text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2.5 py-1.5 rounded-lg flex items-center gap-1 transition-all"
-                  >
-                    <HelpCircle className="w-3.5 h-3.5" /> Hint
-                  </button>
-                </div>
-              </div>
-
-              {aiNotice && (
-                <div className="p-3.5 rounded-xl bg-indigo-50 border border-indigo-200 text-xs font-medium text-indigo-950 leading-relaxed animate-in fade-in flex items-center gap-2.5 shadow-2xs">
-                  <Sparkles className="w-4 h-4 text-indigo-600 shrink-0" />
-                  <span>{aiNotice}</span>
-                </div>
-              )}
-
-              {/* Badges */}
-              <div className="flex flex-wrap items-center gap-2">
-                <span
-                  className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-extrabold ${currentQuestion.difficulty === 'HARD'
-                      ? 'bg-rose-100 text-rose-700 border border-rose-200'
-                      : currentQuestion.difficulty === 'EASY'
-                        ? 'bg-emerald-100 text-emerald-700 border border-emerald-200'
-                        : 'bg-amber-100 text-amber-700 border border-amber-200'
-                    }`}
-                >
-                  Level: {currentQuestion.difficulty}
-                </span>
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-bold">
-                  <Brain className="w-3 h-3" /> {currentQuestion.concept}
-                </div>
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold border border-emerald-200 shadow-2xs">
-                  <Sparkles className="w-3 h-3 text-emerald-600" /> Fresh AI Questions
-                </div>
-              </div>
-
-              {hint && (
-                <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed animate-in fade-in">
-                  <span className="font-bold block mb-1">💡 Hint:</span>
-                  {hint}
-                </div>
-              )}
-
-              {/* Options */}
-              <div className="space-y-3">
-                {currentQuestion.options.map((option: string, idx: number) => (
-                  <button
-                    key={idx}
-                    disabled={submitted}
-                    onClick={() => { setSelectedOption(idx); setSubmitted(false); }}
-                    className={`w-full p-4 rounded-xl border text-left text-xs sm:text-sm font-semibold transition-all flex items-center justify-between ${submitted
-                        ? idx === currentQuestion.correctAnswer
-                          ? 'bg-emerald-50 border-emerald-400 text-emerald-900'
-                          : idx === selectedOption
-                            ? 'bg-rose-50 border-rose-300 text-rose-800'
-                            : 'bg-white border-slate-200 text-slate-400'
-                        : selectedOption === idx
-                          ? 'bg-brand-50 border-brand-500 text-brand-900 shadow-xs'
-                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                      }`}
-                  >
-                    <span>{option}</span>
-                    {submitted && idx === currentQuestion.correctAnswer && <CheckCircle2 className="w-4 h-4 text-emerald-600" />}
-                    {submitted && idx === selectedOption && idx !== currentQuestion.correctAnswer && <AlertCircle className="w-4 h-4 text-rose-500" />}
-                    {!submitted && selectedOption === idx && <CheckCircle2 className="w-4 h-4 text-brand-600" />}
-                  </button>
+                  />
                 ))}
               </div>
+            </div>
 
-              {/* Submit / Next */}
-              <div className="flex items-center justify-between pt-2">
-                <span className="text-xs text-slate-500">Modality: AUDIO_TEXT · ML_ADAPTIVE</span>
-                {!submitted ? (
+            <div>
+              <span className="text-[10px] font-bold uppercase text-slate-500 block mb-1">Font Family</span>
+              <select
+                value={settings.fontFamily}
+                onChange={(e) => updateSettings({ fontFamily: e.target.value as any })}
+                className="w-full px-2 py-1.5 rounded-lg bg-ivory-100 dark:bg-navy-800 border border-ivory-300 dark:border-navy-700 font-semibold"
+              >
+                <option value="Lexend">Lexend</option>
+                <option value="OpenDyslexic">OpenDyslexic</option>
+                <option value="Inter">Inter</option>
+                <option value="System">System</option>
+              </select>
+            </div>
+
+            <div>
+              <span className="text-[10px] font-bold uppercase text-slate-500 block mb-1">Letter Spacing</span>
+              <select
+                value={settings.letterSpacing}
+                onChange={(e) => updateSettings({ letterSpacing: e.target.value as any })}
+                className="w-full px-2 py-1.5 rounded-lg bg-ivory-100 dark:bg-navy-800 border border-ivory-300 dark:border-navy-700 font-semibold"
+              >
+                <option value="normal">Standard</option>
+                <option value="wide">Wide</option>
+                <option value="extra-wide">Extra Wide</option>
+              </select>
+            </div>
+
+            <div>
+              <span className="text-[10px] font-bold uppercase text-slate-500 block mb-1">Word Spacing</span>
+              <select
+                value={settings.wordSpacing}
+                onChange={(e) => updateSettings({ wordSpacing: e.target.value as any })}
+                className="w-full px-2 py-1.5 rounded-lg bg-ivory-100 dark:bg-navy-800 border border-ivory-300 dark:border-navy-700 font-semibold"
+              >
+                <option value="normal">Standard</option>
+                <option value="wide">Wide</option>
+                <option value="extra-wide">Extra Wide</option>
+              </select>
+            </div>
+
+            <div>
+              <span className="text-[10px] font-bold uppercase text-slate-500 block mb-1">Column Width</span>
+              <select
+                value={settings.readingWidth}
+                onChange={(e) => updateSettings({ readingWidth: e.target.value as any })}
+                className="w-full px-2 py-1.5 rounded-lg bg-ivory-100 dark:bg-navy-800 border border-ivory-300 dark:border-navy-700 font-semibold"
+              >
+                <option value="narrow">Narrow (52ch)</option>
+                <option value="comfortable">Balanced (68ch)</option>
+                <option value="wide">Wide (82ch)</option>
+              </select>
+            </div>
+
+            <div>
+              <span className="text-[10px] font-bold uppercase text-slate-500 block mb-1">Line Focus Overlay</span>
+              <button
+                type="button"
+                onClick={() => updateSettings({ lineFocus: !settings.lineFocus })}
+                className={`w-full py-1.5 px-2 rounded-lg border font-bold ${
+                  settings.lineFocus
+                    ? 'bg-brand-600 text-white border-brand-600'
+                    : 'bg-ivory-100 dark:bg-navy-800 border-ivory-300 dark:border-navy-700'
+                }`}
+              >
+                {settings.lineFocus ? 'Line Focus ON' : 'Line Focus OFF'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Informed Speech Consent Dialog */}
+        {showConsentPrompt && (
+          <div className="editorial-card p-6 border-2 border-brand-500 bg-brand-50/70 dark:bg-navy-900 space-y-4">
+            <div className="flex items-start gap-3">
+              <ShieldCheck className="w-6 h-6 text-brand-600 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <h3 className="font-bold text-sm">Informed Consent for Oral Reading Fluency</h3>
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  AdaptLearn AI uses your browser’s built-in SpeechRecognition API locally on this device to count matched words and reading pace (WPM). Raw audio is never recorded or uploaded to any server. Do you consent to starting the microphone check?
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowConsentPrompt(false)}
+                className="px-4 py-2 rounded-xl border border-ivory-300 dark:border-navy-700 text-xs font-bold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleAcceptSpeechConsent}
+                className="px-5 py-2 rounded-xl bg-brand-600 text-white text-xs font-bold"
+              >
+                I Consent — Start Reading Check
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Recording Live & Results Feedback */}
+        {(isRecording || spokenTranscript || oralResult || recordingError || speechError) && (
+          <div className="editorial-card p-5 space-y-3">
+            {(recordingError || speechError) && (
+              <p className="text-xs text-amber-700 dark:text-amber-300 font-semibold flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                {recordingError || speechError}
+              </p>
+            )}
+
+            {isRecording && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs font-bold text-red-600">
+                  <span className="flex items-center gap-2">
+                    <span className="w-2.5 h-2.5 rounded-full bg-red-600" />
+                    Listening on-device... Read the passage aloud cleanly.
+                  </span>
                   <button
-                    onClick={handleSubmitAnswer}
-                    disabled={selectedOption === null}
-                    className="px-6 py-3 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white font-bold text-xs flex items-center gap-2 shadow-md transition-all"
+                    type="button"
+                    onClick={stopRecordingAndEvaluate}
+                    className="px-3 py-1 rounded-lg bg-red-600 text-white"
                   >
-                    Submit Answer <ArrowRight className="w-4 h-4" />
+                    Finish & Score
                   </button>
-                ) : (
-                  <button
-                    onClick={handleNextQuestion}
-                    className="px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-2 shadow-md transition-all"
-                  >
-                    {currentQuestionIdx < lesson.questions.length - 1 ? 'Next Question' : 'Finish Lesson'}
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
+                </div>
+                {spokenTranscript && (
+                  <p className="text-xs italic text-slate-500">Heard: &ldquo;{spokenTranscript}&rdquo;</p>
+                )}
+              </div>
+            )}
+
+            {oralResult && !isRecording && (
+              <div className="flex flex-wrap items-center justify-between gap-4 text-xs">
+                <div className="flex flex-wrap items-center gap-4">
+                  <div>
+                    <span className="text-slate-500 block">Oral Accuracy</span>
+                    <span className="text-xl font-display font-bold text-sageProgress-600">{oralResult.accuracy}%</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block">Reading Speed</span>
+                    <span className="text-xl font-display font-bold text-brand-600">{oralResult.wordsPerMinute} WPM</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block">Words Matched</span>
+                    <span className="text-xl font-display font-bold">
+                      {oralResult.matchedCount} / {oralResult.totalWords}
+                    </span>
+                  </div>
+                </div>
+                <span className="text-xs font-semibold text-sageProgress-600">
+                  {savingOralSession ? 'Saving session...' : oralSavedMsg || 'Evaluated locally'}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Main Studio Split: Passage + Vocabulary Explainer */}
+        {!isComplete ? (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Reading Pane */}
+            <div className="lg:col-span-8 space-y-5">
+              <div
+                className={`rounded-3xl border p-6 sm:p-10 shadow-sm transition-colors ${getTintClass()}`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-6 border-b border-current/10 text-xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleSpeak}
+                      className="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm whitespace-nowrap"
+                    >
+                      {isSpeaking && !isPaused ? <Pause className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                      <span>{isSpeaking && !isPaused ? 'Pause' : isPaused ? 'Resume' : 'Listen to Chapter'}</span>
+                    </button>
+
+                    {isSpeaking && (
+                      <button
+                        type="button"
+                        onClick={handleStopSpeaking}
+                        className="p-2 rounded-xl border border-current/20 hover:bg-red-500/10"
+                        title="Stop audio"
+                        aria-label="Stop audio"
+                      >
+                        <Square className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+
+                    <div className="flex items-center gap-1 bg-current/[0.04] p-1 rounded-xl">
+                      {[0.75, 0.9, 1.0, 1.25].map((spd) => (
+                        <button
+                          type="button"
+                          key={spd}
+                          onClick={() => updateSettings({ readingSpeed: spd })}
+                          className={`px-2 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                            settings.readingSpeed === spd
+                              ? 'bg-navy-950 dark:bg-brand-600 text-white'
+                              : 'opacity-75 hover:opacity-100'
+                          }`}
+                        >
+                          {spd}x
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3">
+                    <span className="font-medium opacity-75 hidden sm:inline">
+                      Tap any word for definition &amp; audio
+                    </span>
+                    {settings.paragraphFocus && paragraphs.length > 1 && (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setFocusedParagraphIdx((p) => Math.max(0, p - 1))}
+                          className="p-1 rounded-lg border border-current/20"
+                          title="Previous paragraph"
+                        >
+                          <ChevronUp className="w-3.5 h-3.5" />
+                        </button>
+                        <span className="font-bold">
+                          Para {focusedParagraphIdx + 1}/{paragraphs.length}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setFocusedParagraphIdx((p) => Math.min(paragraphs.length - 1, p + 1))}
+                          className="p-1 rounded-lg border border-current/20"
+                          title="Next paragraph"
+                        >
+                          <ChevronDown className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div
+                  className={`mx-auto ${getWidthClass()} ${getFontClass()} ${getSizeClass()} ${getLetterClass()} ${getWordSpacingClass()} ${getLineSpacingClass()} space-y-6`}
+                >
+                  {paragraphTokens.map((tokens, pIdx) => {
+                    const dimmed = settings.paragraphFocus && pIdx !== focusedParagraphIdx;
+                    const paraSentence = paragraphs[pIdx] || '';
+                    return (
+                      <p
+                        key={pIdx}
+                        onClick={() => settings.paragraphFocus && setFocusedParagraphIdx(pIdx)}
+                        className={`rounded-2xl transition-all p-2 ${
+                          dimmed
+                            ? 'opacity-25 blur-[0.5px] cursor-pointer'
+                            : settings.lineFocus
+                            ? 'bg-black/[0.03] dark:bg-white/[0.04] ring-1 ring-brand-500/30'
+                            : ''
+                        }`}
+                      >
+                        {tokens.map(({ token, idx }) => {
+                          const isCurrentSpoken = settings.highlightReading && activeWordIndex === idx;
+                          const spokenStatus = oralResult?.wordStatuses?.[idx]?.status;
+                          return (
+                            <span key={idx}>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleExplainWord(token, paraSentence);
+                                }}
+                                className={`inline text-left rounded px-0.5 transition-colors hover:bg-brand-200/50 dark:hover:bg-brand-800/50 ${
+                                  isCurrentSpoken
+                                    ? 'karaoke-active-word'
+                                    : spokenStatus === 'missed'
+                                    ? 'underline decoration-wavy decoration-amber-500'
+                                    : spokenStatus === 'matched'
+                                    ? 'text-sageProgress-700 dark:text-sageProgress-300'
+                                    : ''
+                                }`}
+                              >
+                                {token}
+                              </button>{' '}
+                            </span>
+                          );
+                        })}
+                      </p>
+                    );
+                  })}
+                </div>
+
+                {!showQuiz && currentQuestions.length > 0 && (
+                  <div className="pt-8 mt-8 border-t border-current/10 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowQuiz(true);
+                        setQuestionStartTime(Date.now());
+                      }}
+                      className="px-6 py-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold flex items-center gap-2 shadow-md"
+                    >
+                      Continue to Comprehension Check ({currentQuestions.length} questions)
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
                 )}
               </div>
 
-              {/* Feedback */}
-              {submitted && feedback && (
-                <div className={`p-4 rounded-xl border text-xs leading-relaxed animate-in fade-in ${isCorrect
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                    : 'bg-amber-50 border-amber-200 text-amber-900'
-                  }`}>
-                  <div className="font-bold flex items-center gap-2 mb-1">
-                    {isCorrect ? <CheckCircle2 className="w-4 h-4 text-emerald-600" /> : <AlertCircle className="w-4 h-4 text-amber-600" />}
-                    {isCorrect ? 'Correct!' : 'Not quite — here\'s the explanation:'}
+              {/* Comprehension Quiz Drawer */}
+              {showQuiz && currentQ && (
+                <div className="editorial-card p-6 sm:p-8 space-y-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ivory-200 dark:border-navy-700 pb-4">
+                    <div>
+                      <span className="text-[11px] font-bold uppercase text-brand-600">
+                        Comprehension Question {currentQIndex + 1} of {currentQuestions.length}
+                      </span>
+                      <h2 className="font-display text-xl font-bold mt-0.5">{currentQ.questionText}</h2>
+                    </div>
+
+                    {isAuthenticated && (
+                      <button
+                        type="button"
+                        onClick={handleRefreshQuestions}
+                        disabled={generatingQuestions}
+                        className="px-3 py-1.5 rounded-xl bg-ivory-200 dark:bg-navy-800 text-xs font-bold flex items-center gap-1.5"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${generatingQuestions ? 'animate-spin' : ''}`} />
+                        Fresh AI Questions
+                      </button>
+                    )}
                   </div>
-                  <p>{feedback}</p>
+
+                  <div className="space-y-2.5">
+                    {(currentQ.options || []).map((opt: string, idx: number) => {
+                      let btnStyle =
+                        'bg-ivory-100 dark:bg-navy-800 border-ivory-300 dark:border-navy-700 hover:border-brand-500';
+                      if (isSubmitted) {
+                        const ansIdx = currentQ.correctAnswer ?? currentQ.correctOption ?? 0;
+                        if (idx === ansIdx) {
+                          btnStyle = 'bg-sageProgress-50 dark:bg-sageProgress-900/30 border-sageProgress-500 text-sageProgress-800 dark:text-sageProgress-200';
+                        } else if (idx === chosenOption) {
+                          btnStyle = 'bg-red-50 dark:bg-red-900/30 border-red-400 text-red-700 dark:text-red-200';
+                        }
+                      } else if (idx === chosenOption) {
+                        btnStyle = 'bg-brand-50 dark:bg-brand-900/30 border-brand-600 ring-2 ring-brand-500/30';
+                      }
+
+                      return (
+                        <button
+                          type="button"
+                          key={idx}
+                          disabled={isSubmitted && isCorrect}
+                          onClick={() => {
+                            setChosenOption(idx);
+                            setIsSubmitted(false);
+                          }}
+                          className={`w-full p-4 rounded-xl border text-left text-sm font-semibold flex items-center justify-between transition-all ${btnStyle}`}
+                        >
+                          <span>{opt}</span>
+                          {isSubmitted && idx === (currentQ.correctAnswer ?? currentQ.correctOption ?? 0) && (
+                            <CheckCircle2 className="w-5 h-5 text-sageProgress-600 shrink-0" />
+                          )}
+                          {isSubmitted && idx === chosenOption && !isCorrect && (
+                            <XCircle className="w-5 h-5 text-red-500 shrink-0" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {hintText && (
+                    <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
+                      <HelpCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{hintText}</span>
+                    </div>
+                  )}
+
+                  {isSubmitted && currentQ.explanation && (
+                    <div className="p-4 rounded-xl bg-ivory-100 dark:bg-navy-800 border border-ivory-300 dark:border-navy-700 text-xs">
+                      <strong className="block mb-1">Explanation:</strong>
+                      {currentQ.explanation}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                    <button
+                      type="button"
+                      disabled={loadingHint}
+                      onClick={async () => {
+                        setLoadingHint(true);
+                        try {
+                          const h = await apiClient.generateHint({
+                            questionText: currentQ.questionText,
+                            concept: lesson.title,
+                            errorCount: retryCount + 1,
+                            studentId,
+                          });
+                          setHintText(h.hintText);
+                        } catch {
+                          setHintText(currentQ.hintText || 'Look closely at key nouns and actions in the passage.');
+                        } finally {
+                          setLoadingHint(false);
+                        }
+                      }}
+                      className="px-4 py-2 rounded-xl border border-ivory-300 dark:border-navy-700 text-xs font-bold flex items-center gap-1.5"
+                    >
+                      <HelpCircle className="w-3.5 h-3.5 text-brand-600" />
+                      {loadingHint ? 'Thinking...' : 'Get Hint'}
+                    </button>
+
+                    {!isSubmitted || !isCorrect ? (
+                      <button
+                        type="button"
+                        disabled={chosenOption === null}
+                        onClick={handleSubmitAnswer}
+                        className="px-6 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white text-xs font-bold"
+                      >
+                        Check Answer
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleNextQuestion}
+                        className="px-6 py-2.5 rounded-xl bg-sageProgress-600 hover:bg-sageProgress-700 text-white text-xs font-bold flex items-center gap-2"
+                      >
+                        {currentQIndex < currentQuestions.length - 1 ? 'Next Question' : 'Complete Chapter'}
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
-          )}
 
-          {lesson.questions.length === 0 && (
-            <div className="pt-6 border-t border-slate-200 text-center text-slate-500 text-sm">
-              No quiz questions for this lesson yet.
+            {/* Right Column: Interactive Vocabulary Helper */}
+            <aside className="lg:col-span-4 space-y-5">
+              <div className="editorial-card p-6 space-y-4">
+                <h3 className="font-bold text-sm flex items-center gap-2">
+                  <BookOpen className="w-4 h-4 text-brand-600" />
+                  Vocabulary Explainer
+                </h3>
+
+                {loadingVocab ? (
+                  <div className="py-6 flex items-center gap-2 text-xs text-slate-500">
+                    <Loader2 className="w-4 h-4 animate-spin text-brand-600" /> Generating plain-language definition...
+                  </div>
+                ) : selectedVocab ? (
+                  <div className="p-4 rounded-2xl bg-brand-50 dark:bg-navy-800 border border-brand-200 dark:border-navy-700 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-display text-lg font-bold text-brand-700 dark:text-brand-300">
+                        {selectedVocab.word}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleSpeakWord(selectedVocab.word)}
+                        className="p-1.5 rounded-lg bg-white dark:bg-navy-900 shadow-xs"
+                        title="Hear pronunciation"
+                      >
+                        <Volume2 className="w-3.5 h-3.5 text-brand-600" />
+                      </button>
+                    </div>
+                    {selectedVocab.syllableBreakdown && (
+                      <div className="text-[11px] font-mono text-slate-500">
+                        Syllables: {selectedVocab.syllableBreakdown}
+                        {selectedVocab.pronunciationHint ? ` · (${selectedVocab.pronunciationHint})` : ''}
+                      </div>
+                    )}
+                    <p className="text-xs leading-relaxed">{selectedVocab.simpleDefinition}</p>
+                    {selectedVocab.exampleSentence && (
+                      <p className="text-[11px] italic text-slate-600 dark:text-slate-300 pt-1">
+                        &ldquo;{selectedVocab.exampleSentence}&rdquo;
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-xs text-slate-500 leading-relaxed">
+                    Click any word inside the passage to hear it spoken clearly and read a dyslexia-friendly explanation.
+                  </p>
+                )}
+
+                {Array.isArray(lesson.vocabularyGlossary) && lesson.vocabularyGlossary.length > 0 && (
+                  <div className="space-y-2 pt-2 border-t border-ivory-200 dark:border-navy-700">
+                    <span className="text-[11px] font-bold uppercase text-slate-500 block">
+                      Chapter Key Terms
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {lesson.vocabularyGlossary.map((g: any, idx: number) => (
+                        <button
+                          type="button"
+                          key={idx}
+                          onClick={() =>
+                            setSelectedVocab({
+                              word: g.word || g.term,
+                              simpleDefinition: g.simpleDefinition,
+                              exampleSentence: g.exampleSentence || g.example,
+                            })
+                          }
+                          className="px-2.5 py-1 rounded-lg bg-ivory-200 dark:bg-navy-800 hover:bg-brand-100 text-xs font-semibold"
+                        >
+                          {g.word || g.term}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </aside>
+          </div>
+        ) : (
+          /* Chapter Completion + Refreshed Adaptive Recommendation */
+          <div className="space-y-6">
+            <div className="editorial-card p-8 text-center space-y-5">
+              <div className="w-16 h-16 rounded-full bg-sageProgress-100 dark:bg-sageProgress-900/40 text-sageProgress-600 flex items-center justify-center mx-auto">
+                <CheckCircle2 className="w-9 h-9" />
+              </div>
+              <h2 className="font-display text-3xl font-bold">Chapter Complete!</h2>
+              <p className="text-sm text-slate-600 dark:text-slate-300 max-w-xl mx-auto">
+                {personalizedFeedback ||
+                  `You completed "${lesson.title}" with ${scoreStats.correct} correct comprehension answers. Your LearnerState has been updated using exponential moving averages.`}
+              </p>
+
+              <div className="flex flex-wrap justify-center gap-3 pt-2">
+                {nextChapter && (
+                  <button
+                    type="button"
+                    onClick={() => router.push(`/student/learn/${String(nextChapter.id || nextChapter._id)}`)}
+                    className="px-6 py-3 rounded-xl bg-brand-600 text-white text-xs font-bold flex items-center gap-2 shadow-md"
+                  >
+                    Next Chapter: {nextChapter.title}
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                )}
+                <Link
+                  href="/student"
+                  className="px-6 py-3 rounded-xl border border-ivory-300 dark:border-navy-700 text-xs font-bold"
+                >
+                  Back to Student Portal
+                </Link>
+              </div>
             </div>
-          )}
-        </div>
+
+            {nextRecommendation && (
+              <SHAPVisualizer
+                modality={nextRecommendation.modality}
+                difficulty={nextRecommendation.difficulty}
+                pacing={nextRecommendation.pacing}
+                confidence={nextRecommendation.confidence}
+                engineType={nextRecommendation.engineType}
+                explanation={nextRecommendation.explanation}
+              />
+            )}
+          </div>
+        )}
       </main>
 
-      <Footer />
       <AccessibilityToolbar />
     </div>
   );

@@ -1,129 +1,73 @@
-# AdaptLearn AI - Dynamic Learner Modeling & Explainable AI Platform
+# AdaptLearn AI — Multimodal Adaptive Learning & Explainable AI Ecosystem
 
-AdaptLearn AI is an intelligent, accessible adaptive learning platform engineered specifically for neurodiverse learners (such as students with dyslexia). It continuously models learner performance, reading accuracy, response latencies, and modality preferences in real time, leveraging Machine Learning and Explainable AI (XAI / SHAP) to dynamically personalize content modality, difficulty, pacing, and feedback strategies.
+**Learning That Adapts to You.**
 
----
-
-## 🌟 Key Features
-
-- **Personalized Multimodal Adaptation**: Adapts presentation modes between text, bimodal audio-text, and highlighted text based on learner metrics.
-- **Explainable AI (XAI)**: SHAP-based feature importance attribution explaining *why* specific adaptations, modalities, or difficulty adjustments are recommended.
-- **Dyslexia-Friendly Interface**: Built with specialized dyslexia-friendly typography (OpenDyslexic), adjustable letter/line spacing, reading speed control, high-contrast mode, and focus overlays.
-- **Comprehensive Analytics**: Teacher and researcher portals featuring real-time learning gain metrics, engagement scores, and intervention indicators.
-- **Microservice Architecture**: Decoupled Next.js client, Express + Prisma backend API, and Python FastAPI ML engine.
+AdaptLearn AI is an accessibility-centered, Explainable AI adaptive learning ecosystem supporting neurodiverse and dyslexic readers through bimodal reading presentation (`TEXT`, `AUDIO_TEXT`, `HIGHLIGHTED_TEXT`), dyslexia-first reading typography controls, per-class SHAP explainability, educator analytics, controlled experimentation, and reproducible MLOps.
 
 ---
 
-## 🏛️ System Architecture
+## Core Architecture
 
-```
-                    ┌─────────────────────────┐
-                    │    Next.js Frontend     │
-                    │       (Port 3000)       │
-                    └────────────┬────────────┘
-                                 │ HTTP / REST
-                                 ▼
-                    ┌─────────────────────────┐
-                    │   Express.js Backend    │
-                    │       (Port 5000)       │
-                    └────────────┬────────────┘
-                                 │
-             ┌───────────────────┴───────────────────┐
-             │ Internal REST                         │ Prisma ORM
-             ▼                                       ▼
-┌─────────────────────────┐             ┌─────────────────────────┐
-│     FastAPI ML/XAI      │             │     SQLite Database     │
-│       (Port 8000)       │             │       (dev.db)          │
-└─────────────────────────┘             └─────────────────────────┘
-```
+- **Frontend (`frontend/`)**: Next.js 14, React 18, TypeScript, Tailwind CSS, Three.js / React Three Fiber (`HeroScene3D`), Recharts, Web Speech APIs (`speechSynthesis` word-level karaoke sync + consented on-device `SpeechRecognition` oral fluency scoring).
+- **Backend (`backend/`)**: Node.js, Express.js, TypeScript, **MongoDB + Mongoose** (`adaptlearn_ai`, 21 normalized collections), JWT access + refresh-token rotation, role-based authorization (`STUDENT`, `TEACHER`, `RESEARCHER`, `ADMIN`), Zod request validation, Swagger OpenAPI UI (`/api/docs`), Gemini structured JSON generation (`gemini-3.5-flash-lite` + moderated fallback), and async background training queue.
+- **ML & XAI Service (`ml-service/`)**: Python 3.12, FastAPI, XGBoost, scikit-learn, **SHAP `TreeExplainer`** (exact per-class attributions & base values), `joblib` model artifacts, and **MLflow** run tracking.
 
-- **Frontend (`/frontend`)**: Next.js 14, React 18, Tailwind CSS, Framer Motion, Lucide Icons, Recharts.
-- **Backend (`/backend`)**: Node.js, Express, TypeScript, Prisma ORM, JWT authentication, bcryptjs, Zod validation.
-- **ML & XAI Service (`/ml-service`)**: Python, FastAPI, Uvicorn, Scikit-Learn, XGBoost, SHAP.
-- **Shared Types (`/shared`)**: Shared TypeScript typings and contracts.
+### Implemented ML Tasks & Dataset Provenance
+- **Model A (`READABILITY_REGRESSION`)**: Trains XGBoost, Gradient Boosting, and Random Forest regressors on intrinsic NLP text features extracted from the public **CLEAR Corpus** (`4,724` leveled passages, `CC BY-NC-SA 4.0`).
+- **Model B (`MODALITY_CLASSIFICATION`)**: Classifies `TEXT` / `AUDIO_TEXT` / `HIGHLIGHTED_TEXT` with strict `participantId`-grouped `GroupKFold` validation (`Accuracy`, `Macro Precision/Recall/F1`, `ROC-AUC`, multi-class `Brier` calibration, `Confusion Matrix`, subgroup fairness check).
+- **Model C (`DIFFICULTY_CLASSIFICATION`)**: Recommends `EASY` / `MEDIUM` / `HARD` with participant-grouped cross-validation.
+- **Model D (`PERFORMANCE_PREDICTION`)**: Forecasts next-session reading accuracy via strictly chronological forward-time splits (`MAE`, `RMSE`, `R²`).
+- **ETDD70 (`Zenodo 17513247`, `CC BY 4.0`)**: Audited and documented strictly in isolation (`EYE_TRACKING_BENCHMARK`) — eye-tracking labels are never mapped onto reading modality labels.
 
 ---
 
-## 🚀 Quick Start
+## Quick Local Setup
 
 ### Prerequisites
-- **Node.js**: v18.0.0 or higher
-- **npm**: v9.0.0 or higher
-- **Python**: v3.10 or higher
-- **Git**
+- Node.js 20+
+- Python 3.12+
+- MongoDB 8+ running locally on `127.0.0.1:27017` (or MongoDB Atlas `MONGODB_URI`)
 
----
-
-### One-Click Startup (Windows)
-
-To launch all services simultaneously:
-```cmd
-run_all.bat
-```
-
-To terminate all running services:
-```cmd
-stop_all.bat
-```
-
----
-
-### Manual Setup & Execution
-
-#### 1. ML Service (FastAPI)
+### 1. Install Dependencies & Seed Database
 ```bash
-cd ml-service
-python -m venv venv
-# Windows:
-venv\Scripts\activate
-# Linux/macOS:
-# source venv/bin/activate
-
-pip install -r requirements.txt
-python -m uvicorn main:app --host 127.0.0.1 --port 8000 --reload
-```
-*Health Check & Docs:*
-- API Docs: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
-- Health: [http://127.0.0.1:8000/health](http://127.0.0.1:8000/health)
-
-#### 2. Backend API (Express + Prisma)
-```bash
+# Backend
 cd backend
 cp .env.example .env
 npm install
-npx prisma db push
+npm run build
 npm run db:seed
-npm run dev
-```
-*Health Check:*
-- API Endpoint: [http://localhost:5000/api](http://localhost:5000/api)
-- Health: [http://localhost:5000/health](http://localhost:5000/health)
 
-#### 3. Frontend (Next.js)
-```bash
-cd frontend
+# Frontend
+cd ../frontend
 npm install
-npm run dev
+
+# Python ML Service
+cd ../ml-service
+python -m pip install -r requirements.txt
+python src/acquire_datasets.py
 ```
-*Access the Web Application:*
-- Web Portal: [http://localhost:3000](http://localhost:3000)
+
+### 2. Run Locally
+- Windows: run `run_all.bat` (or run each service individually in terminals).
+- Docker Compose: `docker compose up --build` (starts MongoDB, FastAPI ML Service, Express API, and Next.js frontend).
+
+### 3. Demo Credentials (`db:seed`)
+- **Student**: `alex@student.edu` / `password123`
+- **Teacher**: `teacher@adaptlearn.edu` / `password123`
+- **Researcher**: `researcher@adaptlearn.edu` / `password123`
+- **Admin**: `admin@adaptlearn.edu` / `password123`
 
 ---
 
-## 🧪 Testing & Verification
+## Testing & Quality Checks
+- Backend TypeCheck & Unit Tests: `cd backend && npm test`
+- Frontend TypeCheck, ESLint & Production Build: `cd frontend && npx tsc --noEmit && npm run lint && npm run build`
+- Browser End-to-End Suite: `cd frontend && npm run test:e2e`
+- ML Pipeline, Leakage & SHAP Tests: `cd ml-service && python -m pytest tests/test_ml_pipeline.py -v`
 
-1. **Verify Backend**:
-   ```bash
-   curl http://localhost:5000/health
-   ```
-2. **Verify ML Service**:
-   ```bash
-   curl http://127.0.0.1:8000/health
-   ```
-3. **Verify Frontend**:
-   Open [http://localhost:3000](http://localhost:3000) in your web browser.
+## Ethical & Safety Guardrails
+- AdaptLearn AI is an educational personalization system and **never performs medical or clinical dyslexia diagnosis**.
+- Raw student microphone audio from browser SpeechRecognition is **never uploaded or stored** (`audioUploaded: false`).
+- Children under 13 require guardian consent metadata during registration, and all research exports strip PII unless explicit research opt-in is enabled.
 
----
-
-## 📄 License
-This project is developed as an academic capstone project.
+See [DEPLOYMENT.md](./DEPLOYMENT.md) for Vercel + persistent container hosting architecture.

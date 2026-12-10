@@ -1,39 +1,14 @@
-import axios from 'axios';
+import { apiClient } from '../lib/apiClient';
 
-// Route through backend proxy /api/ml so it works seamlessly in both local and deployed environments
-const API_BASE = '/api/ml';
-
-export const getMetrics = async () => {
-  const { data } = await axios.get(`${API_BASE}/metrics`);
-  return data;
+export const mlService = {
+  getHealth: () => apiClient.getMLHealth(),
+  getMetrics: () => apiClient.getMLMetrics(),
+  getVersions: () => apiClient.getModelVersions(),
+  getDatasets: () => apiClient.getDatasets(),
+  getRuns: () => apiClient.getTrainingRuns(),
+  trainModel: (params: { mlTask?: string; modelType?: string; nSamples?: number; seed?: number } = {}) =>
+    apiClient.trainModel(params),
+  retrain: (modelType = 'xgboost') =>
+    apiClient.trainModel({ mlTask: 'MODALITY_CLASSIFICATION', modelType }),
+  syncAndTrain: () => apiClient.syncAndTrain(),
 };
-
-export const getHealth = async () => {
-  const { data } = await axios.get(`${API_BASE}/health`);
-  return data;
-};
-
-export const trainModel = async (config?: {
-  n_samples?: number;
-  seed?: number;
-  model_type?: string;
-}) => {
-  const { data } = await axios.post(`${API_BASE}/train`, config ?? {});
-  return data;
-};
-
-export const retrainModel = async () => {
-  const { data } = await axios.post(`${API_BASE}/retrain`);
-  return data;
-};
-
-export const syncAndTrain = async () => {
-  const { data } = await axios.post(`${API_BASE}/sync-and-train`);
-  return data;
-};
-
-export const listVersions = async () => {
-  const { data } = await axios.get(`${API_BASE}/versions`);
-  return data;
-};
-

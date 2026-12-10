@@ -1,4 +1,18 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Lexend:wght@400;500;600;700&display=swap');
+@font-face {
+  font-family: 'OpenDyslexic';
+  src: url('https://cdn.jsdelivr.net/npm/open-dyslexic@1.0.3/open_dyslexic/OpenDyslexic-Regular.otf') format('opentype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'OpenDyslexic';
+  src: url('https://cdn.jsdelivr.net/npm/open-dyslexic@1.0.3/open_dyslexic/OpenDyslexic-Bold.otf') format('opentype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
 
 @tailwind base;
 @tailwind components;
@@ -6,73 +20,305 @@
 
 @layer base {
   :root {
-    --bg-main: #f8fafc;
-    --text-primary: #0f172a;
-    --card-bg: #ffffff;
-    --border-color: #e2e8f0;
+    --font-sans: var(--font-display);
+    --color-paper: #F7F3E9;
+    --color-white: #FFFDF8;
+    --color-cream: #F0EBDD;
+    --color-ink: #17233D;
+    --color-dark-ink: #10182C;
+    --color-pink: #ECA5B5;
+    --color-cobalt: #536FD9;
+    --color-marker: #E7CB62;
+    --color-sage: #B6CFBB;
+    --color-blue-ground: #DDE7F5;
+    --color-lavender: #DCD4F5;
+    --color-success: #34785B;
+    --color-warning: #A66A27;
+    --color-error: #B64C56;
+    --color-info: #426BB5;
+
+    --bg-main: var(--color-paper);
+    --bg-surface: var(--color-white);
+    --text-primary: var(--color-ink);
+    --text-muted: #495674;
+    --border-subtle: #E0D9C8;
+  }
+
+  .dark {
+    --bg-main: #10182C;
+    --bg-surface: #17233D;
+    --text-primary: #FFFDF8;
+    --text-muted: #B6C2DC;
+    --border-subtle: #2C3D63;
+  }
+
+  html {
+    scroll-behavior: smooth;
   }
 
   body {
     background-color: var(--bg-main);
     color: var(--text-primary);
-    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    font-family: var(--font-display), 'Gabarito', system-ui, -apple-system, sans-serif;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 }
 
-/* Dyslexia Accessibility Utilities */
+/* Five Semantic Color Grounds (Footing-Inspired Editorial System) */
+.ground-paper {
+  --ground-bg: #F7F3E9;
+  --ground-text: #17233D;
+  --ground-muted: #495674;
+  --ground-border: #DDD4BF;
+  --ground-surface: #FFFDF8;
+  background-color: var(--ground-bg);
+  color: var(--ground-text);
+}
+
+.dark .ground-paper {
+  --ground-bg: #10182C;
+  --ground-text: #FFFDF8;
+  --ground-muted: #B6C2DC;
+  --ground-border: #2C3D63;
+  --ground-surface: #17233D;
+}
+
+.ground-white {
+  --ground-bg: #FFFDF8;
+  --ground-text: #17233D;
+  --ground-muted: #495674;
+  --ground-border: #E5DEC9;
+  --ground-surface: #F7F3E9;
+  background-color: var(--ground-bg);
+  color: var(--ground-text);
+}
+
+.dark .ground-white {
+  --ground-bg: #17233D;
+  --ground-text: #FFFDF8;
+  --ground-muted: #B6C2DC;
+  --ground-border: #2C3D63;
+  --ground-surface: #10182C;
+}
+
+.ground-blue {
+  --ground-bg: #DDE7F5;
+  --ground-text: #17233D;
+  --ground-muted: #38496B;
+  --ground-border: #BACCE6;
+  --ground-surface: #FFFDF8;
+  background-color: var(--ground-bg);
+  color: var(--ground-text);
+}
+
+.dark .ground-blue {
+  --ground-bg: #16223C;
+  --ground-text: #FFFDF8;
+  --ground-muted: #C6D5EE;
+  --ground-border: #2D416E;
+  --ground-surface: #1D2C4D;
+}
+
+.ground-highlight {
+  --ground-bg: #E7CB62;
+  --ground-text: #17233D;
+  --ground-muted: #283654;
+  --ground-border: rgba(23, 35, 61, 0.16);
+  --ground-surface: #FFFDF8;
+  background-color: var(--ground-bg);
+  color: var(--ground-text);
+}
+
+.ground-ink {
+  --ground-bg: #17233D;
+  --ground-text: #FFFDF8;
+  --ground-muted: #C2CDE0;
+  --ground-border: rgba(255, 253, 248, 0.16);
+  --ground-surface: #202F4F;
+  background-color: var(--ground-bg);
+  color: var(--ground-text);
+}
+
+.ground-pink {
+  --ground-bg: #F6DCE3;
+  --ground-text: #17233D;
+  --ground-muted: #463244;
+  --ground-border: #E5B4C2;
+  --ground-surface: #FFFDF8;
+  background-color: var(--ground-bg);
+  color: var(--ground-text);
+}
+
+.dark .ground-pink {
+  --ground-bg: #23192F;
+  --ground-text: #FFFDF8;
+  --ground-muted: #DFC8D8;
+  --ground-border: #4A3359;
+  --ground-surface: #2E213C;
+}
+
+/* Tactile Paper Surfaces & Legal-Pad Notebook Cards */
+.paper-card,
+.editorial-card,
+.modern-card,
+.linguapath-card {
+  background-color: #FFFDF8;
+  color: #17233D;
+  border: 1px solid #DDD4BF;
+  border-radius: 1.5rem;
+  box-shadow: 0 2px 0 rgba(23, 35, 61, 0.08), 0 12px 28px -10px rgba(23, 35, 61, 0.08);
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s ease, border-color 0.25s ease;
+}
+
+.dark .paper-card,
+.dark .editorial-card,
+.dark .modern-card,
+.dark .linguapath-card {
+  background-color: #17233D;
+  color: #FFFDF8;
+  border-color: #2C3D63;
+  box-shadow: 0 16px 40px -12px rgba(8, 12, 26, 0.55);
+}
+
+.paper-card:hover,
+.editorial-card:hover {
+  border-color: rgba(83, 111, 217, 0.45);
+  box-shadow: 0 4px 0 rgba(23, 35, 61, 0.09), 0 18px 36px -12px rgba(83, 111, 217, 0.14);
+}
+
+.pink-slip {
+  background-color: #ECA5B5;
+  color: #17233D;
+  border: 1px solid rgba(23, 35, 61, 0.14);
+  box-shadow: 0 14px 32px -10px rgba(23, 35, 61, 0.18), 3px 4px 0 rgba(23, 35, 61, 0.12);
+}
+
+.dark .pink-slip {
+  background-color: #F4BCC9;
+  color: #10182C;
+}
+
+/* Faint Journal Ruled Grid Backdrop */
+.editorial-rule-bg {
+  background-image: linear-gradient(to right, rgba(23, 35, 61, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(23, 35, 61, 0.04) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+.dark .editorial-rule-bg {
+  background-image: linear-gradient(to right, rgba(255, 253, 248, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 253, 248, 0.05) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+/* Marker Highlight Span */
+.marker-highlight {
+  position: relative;
+  display: inline-block;
+  padding: 0 0.28em;
+  z-index: 1;
+}
+
+.marker-highlight::before {
+  content: '';
+  position: absolute;
+  inset: 0.12em -0.05em 0.06em -0.05em;
+  background-color: #E7CB62;
+  border-radius: 0.22em;
+  transform: rotate(-0.8deg);
+  z-index: -1;
+}
+
+/* Accessibility & Dyslexia Reading Typography Utilities */
 .font-opendyslexic {
-  font-family: 'Lexend', 'Comic Sans MS', sans-serif !important;
+  font-family: 'OpenDyslexic', var(--font-lexend), sans-serif !important;
+}
+
+.font-lexend {
+  font-family: var(--font-lexend), 'Lexend', sans-serif !important;
+}
+
+.font-kalam {
+  font-family: var(--font-kalam), 'Kalam', cursive;
 }
 
 .letter-spacing-wide {
-  letter-spacing: 0.08em !important;
+  letter-spacing: 0.06em !important;
 }
 
 .letter-spacing-extra-wide {
-  letter-spacing: 0.15em !important;
+  letter-spacing: 0.13em !important;
+}
+
+.word-spacing-wide {
+  word-spacing: 0.18em !important;
+}
+
+.word-spacing-extra-wide {
+  word-spacing: 0.36em !important;
 }
 
 .line-spacing-comfortable {
-  line-height: 1.8 !important;
+  line-height: 1.85 !important;
 }
 
 .line-spacing-large {
-  line-height: 2.2 !important;
+  line-height: 2.3 !important;
+}
+
+.reading-width-narrow {
+  max-width: 52ch !important;
+}
+
+.reading-width-comfortable {
+  max-width: 68ch !important;
+}
+
+.reading-width-wide {
+  max-width: 82ch !important;
 }
 
 .high-contrast-mode {
-  background-color: #000000 !important;
-  color: #ffff00 !important;
+  background-color: #050505 !important;
+  color: #FFEA00 !important;
 }
 
-.high-contrast-mode .bg-white,
-.high-contrast-mode .bg-slate-50,
-.high-contrast-mode .bg-indigo-50 {
-  background-color: #121212 !important;
-  color: #ffffff !important;
-  border-color: #333333 !important;
+.high-contrast-mode .paper-card,
+.high-contrast-mode .editorial-card,
+.high-contrast-mode .modern-card,
+.high-contrast-mode .linguapath-card {
+  background-color: #111111 !important;
+  color: #FFFFFF !important;
+  border-color: #FFEA00 !important;
 }
 
-.focus-overlay-active {
-  box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.65) !important;
+.karaoke-active-word {
+  background-color: rgba(231, 203, 98, 0.55);
+  color: #17233D;
+  border-radius: 0.38rem;
+  padding: 0.05rem 0.34rem;
+  font-weight: 700;
+  box-shadow: 0 0 0 2px #536FD9;
+  display: inline-block;
 }
 
-/* Linguapath soft visual card styles */
-.linguapath-card {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 1.25rem;
-  box-shadow: 0 10px 30px -10px rgba(15, 23, 42, 0.04);
-  transition: all 0.25s ease-in-out;
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
-.linguapath-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 20px 40px -12px rgba(99, 102, 241, 0.12);
-  border-color: #cbd5e1;
-}
-
-.hero-gradient-glow {
-  background: radial-gradient(circle at 50% 20%, rgba(99, 102, 241, 0.08) 0%, rgba(13, 148, 136, 0.04) 50%, transparent 70%);
+.reduced-motion *,
+.reduced-motion *::before,
+.reduced-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
 }
