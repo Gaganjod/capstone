@@ -144,6 +144,36 @@ export const SEED_LESSONS: SeedLessonItem[] = [
         difficulty: 'HARD',
         concept: 'Thematic Inference',
       },
+      {
+        questionText: 'What did the wind seem to do as it moved through the emerald leaves?',
+        options: [
+          'It knocked down the oak tree',
+          'It seemed to hum a mysterious tune pointing toward a hidden clearing',
+          'It froze the forest moss solid',
+          'It chased away every colorful bird',
+        ],
+        correctAnswer: 1,
+        explanation:
+          'The story describes the wind humming a mysterious tune through the emerald leaves and pointing toward a hidden clearing.',
+        simplifiedExplanation: 'The wind hummed a quiet tune pointing toward a hidden clearing.',
+        difficulty: 'EASY',
+        concept: 'Sensory Detail',
+      },
+      {
+        questionText: 'What did Leo do right after noticing the silver key in the moss?',
+        options: [
+          'He ran straight back to the market',
+          'He leaned closer and listened carefully',
+          'He climbed to the top of the oak tree',
+          'He buried the key deeper under leaves',
+        ],
+        correctAnswer: 1,
+        explanation:
+          'After spotting the silver key nestled in the moss, Leo leaned closer and listened.',
+        simplifiedExplanation: 'Leo leaned down closer and listened.',
+        difficulty: 'MEDIUM',
+        concept: 'Sequence of Events',
+      },
     ],
   },
   {
@@ -215,6 +245,36 @@ export const SEED_LESSONS: SeedLessonItem[] = [
         difficulty: 'HARD',
         concept: 'Energy Flow',
       },
+      {
+        questionText: 'What are the two main parts that make up an ecosystem?',
+        options: [
+          'Only tall trees and rain clouds',
+          'Interacting living organisms and their physical environment',
+          'Only deep oceans and coral reefs',
+          'Rocks and empty desert sand',
+        ],
+        correctAnswer: 1,
+        explanation:
+          'An ecosystem consists of living organisms interacting together with their surrounding physical environment.',
+        simplifiedExplanation: 'An ecosystem includes living things and the environment around them.',
+        difficulty: 'EASY',
+        concept: 'Definition Comprehension',
+      },
+      {
+        questionText: 'How do herbivores help keep the food web balanced?',
+        options: [
+          'By blocking sunlight from reaching plants',
+          'By passing part of plant energy upward to predators across trophic levels',
+          'By turning water directly into sugar',
+          'By stopping all predators from hunting',
+        ],
+        correctAnswer: 1,
+        explanation:
+          'Herbivores transfer energy gained from plants upward to predators, helping maintain equilibrium across trophic levels.',
+        simplifiedExplanation: 'Plant-eating animals pass energy from plants up to predators.',
+        difficulty: 'MEDIUM',
+        concept: 'Ecosystem Balance',
+      },
     ],
   },
   {
@@ -279,6 +339,36 @@ export const SEED_LESSONS: SeedLessonItem[] = [
         difficulty: 'MEDIUM',
         concept: 'Metaphorical Reasoning',
       },
+      {
+        questionText: 'What happens to daylight inside the ocean twilight zone?',
+        options: [
+          'It grows brighter than midday on land',
+          'It fades away into a deep velvet blue realm',
+          'It turns into warm lava light',
+          'It bounces directly back into space',
+        ],
+        correctAnswer: 1,
+        explanation:
+          'Far beneath sunlit ocean waves in the twilight zone, daylight gradually fades into velvet blue darkness.',
+        simplifiedExplanation: 'Sunlight fades away into dark blue underwater.',
+        difficulty: 'EASY',
+        concept: 'Setting & Environment',
+      },
+      {
+        questionText: 'How are glowing jellyfish described in the deep ocean passage?',
+        options: [
+          'Like fast submarines',
+          'Like living lanterns pulsing to guide sea turtles toward reef shelter',
+          'Like frozen icebergs',
+          'Like silent volcanic rocks',
+        ],
+        correctAnswer: 1,
+        explanation:
+          'The passage compares glowing jellyfish to living lanterns whose light guides sea turtles toward coral reefs.',
+        simplifiedExplanation: 'Glowing jellyfish pulse like living lanterns near the coral reef.',
+        difficulty: 'MEDIUM',
+        concept: 'Figurative Imagery',
+      },
     ],
   },
   {
@@ -330,6 +420,51 @@ export const SEED_LESSONS: SeedLessonItem[] = [
         difficulty: 'HARD',
         concept: 'Astrophysical Reasoning',
       },
+      {
+        questionText: 'Where was Maya’s observatory located?',
+        options: [
+          'Deep under the ocean floor',
+          'At the summit of Mount Silver',
+          'Inside an underground subway station',
+          'In the middle of a crowded harbor',
+        ],
+        correctAnswer: 1,
+        explanation:
+          'The passage begins at the summit of Mount Silver where the observatory dome opened toward the midnight sky.',
+        simplifiedExplanation: 'The observatory sat on top of Mount Silver.',
+        difficulty: 'EASY',
+        concept: 'Detail Retrieval',
+      },
+      {
+        questionText: 'Which tool did Maya adjust to spot the shimmering blue stars?',
+        options: [
+          'A pocket compass',
+          'A brass telescope with a focusing wheel',
+          'A pair of swimming goggles',
+          'A sundial on the roof',
+        ],
+        correctAnswer: 1,
+        explanation:
+          'Maya peered through a brass telescope and adjusted its focusing wheel to see the blue star cluster clearly.',
+        simplifiedExplanation: 'She used a brass telescope and turned its focusing wheel.',
+        difficulty: 'EASY',
+        concept: 'Scientific Instruments',
+      },
+      {
+        questionText: 'What does the word "observatory" mean in this chapter?',
+        options: [
+          'A factory that builds bicycles',
+          'A dome building holding large telescopes for studying stars and planets',
+          'A cave where miners dig for silver',
+          'A sailboat used for ocean races',
+        ],
+        correctAnswer: 1,
+        explanation:
+          'An observatory is a building topped with an opening dome designed to house telescopes for viewing the night sky.',
+        simplifiedExplanation: 'An observatory is a domed building with telescopes to watch the sky.',
+        difficulty: 'MEDIUM',
+        concept: 'Contextual Vocabulary',
+      },
     ],
   },
   {
@@ -380,6 +515,46 @@ export const SEED_LESSONS: SeedLessonItem[] = [
         difficulty: 'EASY',
         concept: 'Detail Recognition',
       },
+      {
+        questionText: 'In which city was Anton’s quiet clockmaking workshop located?',
+        options: ['London', 'Prague', 'Venice', 'Kyoto'],
+        correctAnswer: 1,
+        explanation:
+          'The opening sentence places Anton inside his quiet workshop in Prague.',
+        simplifiedExplanation: 'Anton worked in a workshop in Prague.',
+        difficulty: 'EASY',
+        concept: 'Setting Retrieval',
+      },
+      {
+        questionText: 'How did reliable marine chronometers help sailors cross open oceans safely?',
+        options: [
+          'They pushed ships forward without wind',
+          'They kept accurate time so sailors could calculate east-west longitude at sea',
+          'They melted sea ice ahead of the ship',
+          'They warned sailors about coral reefs by glowing blue',
+        ],
+        correctAnswer: 1,
+        explanation:
+          'By keeping accurate time on rolling ships, marine chronometers let sailors calculate their east-west longitude position.',
+        simplifiedExplanation: 'Accurate sea clocks helped sailors measure where they were on the ocean.',
+        difficulty: 'MEDIUM',
+        concept: 'Historical Application',
+      },
+      {
+        questionText: 'What does a pendulum do inside Anton’s tower clock?',
+        options: [
+          'It heats up the brass workshop',
+          'It swings back and forth steadily to turn each cycle into uniform seconds',
+          'It paints numbers on the clock dial',
+          'It stores electrical charge for ship radios',
+        ],
+        correctAnswer: 1,
+        explanation:
+          'Each regular swing of the suspended pendulum measures steady intervals and turns gears at uniform seconds.',
+        simplifiedExplanation: 'A pendulum swings steadily back and forth to keep exact seconds.',
+        difficulty: 'MEDIUM',
+        concept: 'Mechanical Function',
+      },
     ],
   },
   {
@@ -429,6 +604,51 @@ export const SEED_LESSONS: SeedLessonItem[] = [
         simplifiedExplanation: 'Volcanic ash gives the soil minerals that help crops grow.',
         difficulty: 'MEDIUM',
         concept: 'Ecological Regeneration',
+      },
+      {
+        questionText: 'Where does the heat come from that drives tectonic plate movement?',
+        options: [
+          'Ocean waves splashing onto beaches',
+          'Heat currents deep inside Earth’s hot mantle',
+          'Wind blowing across high mountains',
+          'Moonlight warming the rocks at night',
+        ],
+        correctAnswer: 1,
+        explanation:
+          'The chapter explains that tectonic plates move slowly because of heat currents inside Earth’s hot mantle.',
+        simplifiedExplanation: 'Heat deep inside Earth pushes the giant crust plates slowly.',
+        difficulty: 'MEDIUM',
+        concept: 'Cause and Effect',
+      },
+      {
+        questionText: 'What is magma before it erupts out of a volcano?',
+        options: [
+          'Frozen river ice deep underground',
+          'Hot, melted liquid rock stored underneath Earth’s surface',
+          'Dry desert sand blown into caves',
+          'Compressed plant leaves inside soil',
+        ],
+        correctAnswer: 1,
+        explanation:
+          'Magma is molten (melted) liquid rock beneath Earth’s crust that pushes up through boundary cracks.',
+        simplifiedExplanation: 'Magma is hot melted rock beneath Earth’s surface.',
+        difficulty: 'EASY',
+        concept: 'Vocabulary Comprehension',
+      },
+      {
+        questionText: 'Which two soil minerals mentioned in the passage help ash-covered valleys become fertile farmland?',
+        options: [
+          'Gold and silver',
+          'Phosphorus and potassium',
+          'Chalk and table salt',
+          'Mercury and neon',
+        ],
+        correctAnswer: 1,
+        explanation:
+          'After eruptions, volcanic ash deposits phosphorus and potassium minerals that enrich surrounding valleys for crops.',
+        simplifiedExplanation: 'Volcanic ash adds phosphorus and potassium minerals to help farms grow.',
+        difficulty: 'HARD',
+        concept: 'Specific Evidence',
       },
     ],
   },

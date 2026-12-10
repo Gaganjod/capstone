@@ -15,6 +15,8 @@ import {
   boundArray,
   isValidObjectId,
 } from '../dist/utils/mongoHelpers.js';
+import { SEED_LESSONS } from '../dist/config/seedLessonsCatalog.js';
+import { AIService } from '../dist/services/ai.service.js';
 
 test('registerSchema validates student input and rejects invalid age or short password', () => {
   const valid = registerSchema.parse({
@@ -124,4 +126,43 @@ test('clerkExchangeSchema validates Clerk token payload and rejects short/invali
       role: 'ADMIN',
     })
   );
+});
+
+test('every seeded chapter has at least 5 questions and ensureMinimumQuestions expands short sets to 5', () => {
+  for (const lesson of SEED_LESSONS) {
+    assert.ok(
+      Array.isArray(lesson.questions) && lesson.questions.length >= 5,
+      `${lesson.slug} has fewer than 5 seeded questions (${lesson.questions?.length})`
+    );
+    for (const q of lesson.questions) {
+      assert.equal(q.options.length, 4);
+      assert.ok(q.correctAnswer >= 0 && q.correctAnswer < 4);
+    }
+  }
+
+  const expanded = AIService.ensureMinimumQuestions(
+    [
+      {
+        questionText: 'Where do Mars rovers search for ancient water clues?',
+        options: ['Inside craters and dry riverdeltas', 'Under Earth oceans', 'Inside clouds', 'On moons of Saturn'],
+        correctAnswer: 0,
+        explanation: 'Rovers explore craters and dried channels.',
+        simplifiedExplanation: 'Rovers search craters and dry riverbeds.',
+        difficulty: 'MEDIUM',
+        concept: 'Detail Retrieval',
+      },
+    ],
+    {
+      lessonTitle: 'Chapter 8: Rovers on Mars',
+      lessonText:
+        'Robotic rovers roll slowly across the rusty surface of Mars searching for signs of ancient water. Cameras capture layered sedimentary rocks inside deep craters that once held flowing rivers.',
+      difficulty: 'MEDIUM',
+    },
+    5
+  );
+  assert.ok(expanded.length >= 5, `Expected >= 5 questions, got ${expanded.length}`);
+  for (const q of expanded) {
+    assert.equal(q.options.length, 4);
+    assert.ok(q.correctAnswer >= 0 && q.correctAnswer < 4);
+  }
 });

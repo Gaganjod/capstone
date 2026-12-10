@@ -604,6 +604,8 @@ export default function DyslexiaReadingStudioPage() {
         setChosenOption(null);
         setIsSubmitted(false);
         setHintText(null);
+        setScoreStats({ correct: 0, total: 0 });
+        setIsComplete(false);
       }
     } finally {
       setGeneratingQuestions(false);

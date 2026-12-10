@@ -3,6 +3,7 @@ import { AuthRequest } from '../middleware/auth.middleware';
 import { asyncHandler, NotFoundError } from '../middleware/error.middleware';
 import { CourseModel, LearnerStateModel, LessonModel, QuestionModel } from '../models';
 import { LearnerService } from '../services/learner.service';
+import { AIService } from '../services/ai.service';
 import { predictReadability } from '../services/mlService';
 import { formatPaginatedResult, isValidObjectId, notDeleted, parsePagination } from '../utils/mongoHelpers';
 import { recordAuditLog } from '../utils/audit';
@@ -68,21 +69,30 @@ export class LessonController {
       ...notDeleted,
     }).lean();
 
-    const mapped = lessons.map((l: any) => ({
-      ...l,
-      id: l._id.toString(),
-      course: l.courseId
-        ? {
-            id: l.courseId._id?.toString(),
-            title: l.courseId.title,
-            category: l.courseId.category,
-            icon: l.courseId.icon,
-          }
-        : undefined,
-      questions: questions
-        .filter((q: any) => q.lessonId.toString() === l._id.toString())
-        .map((q: any) => ({ ...q, id: q._id.toString() })),
-    }));
+    const mapped = await Promise.all(
+      lessons.map(async (l: any) => {
+        const currentQs = questions
+          .filter((q: any) => q.lessonId.toString() === l._id.toString())
+          .map((q: any) => ({ ...q, id: q._id.toString() }));
+        const ensuredQs =
+          currentQs.length < 5
+            ? await AIService.ensureLessonHasMinimumQuestions(l, currentQs, 5)
+            : currentQs;
+        return {
+          ...l,
+          id: l._id.toString(),
+          course: l.courseId
+            ? {
+                id: l.courseId._id?.toString(),
+                title: l.courseId.title,
+                category: l.courseId.category,
+                icon: l.courseId.icon,
+              }
+            : undefined,
+          questions: ensuredQs,
+        };
+      })
+    );
 
     res.status(200).json(formatPaginatedResult(mapped, total, page, limit));
   });
@@ -132,6 +142,7 @@ export class LessonController {
     }
 
     let questions = await QuestionModel.find({ lessonId: lesson._id, ...notDeleted }).lean();
+    questions = await AIService.ensureLessonHasMinimumQuestions(lesson, questions, 5);
     if (targetDifficulty) {
       const matched = questions.filter((q: any) => q.difficulty === targetDifficulty);
       const others = questions.filter((q: any) => q.difficulty !== targetDifficulty);
@@ -194,21 +205,28 @@ export class LessonController {
       createdByUserId: req.user?.id || null,
     });
 
-    let createdQuestions: any[] = [];
-    if (Array.isArray(questions) && questions.length > 0) {
-      createdQuestions = await QuestionModel.insertMany(
-        questions.map((q: any) => ({
-          lessonId: lesson._id,
-          questionText: q.questionText,
-          options: q.options,
-          correctAnswer: q.correctAnswer,
-          explanation: q.explanation,
-          simplifiedExplanation: q.simplifiedExplanation || q.explanation,
-          difficulty: q.difficulty || difficulty || 'MEDIUM',
-          concept: q.concept || 'Reading Comprehension',
-        }))
-      );
-    }
+    const normalizedQuestions = AIService.ensureMinimumQuestions(
+      Array.isArray(questions) ? questions : [],
+      {
+        lessonText: content,
+        lessonTitle: title,
+        difficulty: lesson.difficulty,
+        vocabularyGlossary,
+      },
+      5
+    );
+    const createdQuestions = await QuestionModel.insertMany(
+      normalizedQuestions.map((q: any) => ({
+        lessonId: lesson._id,
+        questionText: q.questionText,
+        options: q.options,
+        correctAnswer: q.correctAnswer,
+        explanation: q.explanation,
+        simplifiedExplanation: q.simplifiedExplanation || q.explanation,
+        difficulty: q.difficulty || difficulty || 'MEDIUM',
+        concept: q.concept || 'Reading Comprehension',
+      }))
+    );
 
     await recordAuditLog({
       actorUserId: req.user?.id || null,

@@ -70,7 +70,9 @@ const GeneratedQuestionSchema = z.object({
   concept: z.string().min(2).max(100),
 });
 
-const GeneratedQuestionsArraySchema = z.array(GeneratedQuestionSchema).min(1).max(5);
+const MIN_QUESTIONS_PER_CHAPTER = 5;
+
+const GeneratedQuestionsArraySchema = z.array(GeneratedQuestionSchema).min(MIN_QUESTIONS_PER_CHAPTER).max(8);
 
 const GeneratedChapterSchema = z.object({
   title: z.string().min(5).max(180),
@@ -88,8 +90,185 @@ const GeneratedChapterSchema = z.object({
     )
     .min(1)
     .max(6),
-  questions: z.array(GeneratedQuestionSchema).min(2).max(5),
+  questions: z.array(GeneratedQuestionSchema).min(MIN_QUESTIONS_PER_CHAPTER).max(8),
 });
+
+const STOPWORDS = new Set([
+  'about', 'above', 'after', 'again', 'along', 'among', 'around', 'because', 'before',
+  'below', 'between', 'could', 'during', 'every', 'first', 'found', 'great', 'inside',
+  'might', 'never', 'other', 'place', 'quite', 'rather', 'right', 'shall', 'should',
+  'since', 'small', 'still', 'study', 'their', 'there', 'these', 'thing', 'think',
+  'those', 'three', 'through', 'toward', 'under', 'until', 'using', 'water', 'where',
+  'which', 'while', 'without', 'would', 'years',
+]);
+
+function normalizeQuestionKey(text: string): string {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function buildPassageGroundedQuestions(params: {
+  lessonText: string;
+  lessonTitle?: string;
+  difficulty: 'EASY' | 'MEDIUM' | 'HARD';
+  vocabularyGlossary?: Array<{ term?: string; word?: string; simpleDefinition?: string; example?: string }>;
+  existingTexts?: Set<string>;
+  neededCount: number;
+}): Array<z.infer<typeof GeneratedQuestionSchema>> {
+  const diff = params.difficulty || 'MEDIUM';
+  const title = (params.lessonTitle || 'Reading Chapter').trim();
+  const seen = new Set(params.existingTexts || []);
+  const generated: Array<z.infer<typeof GeneratedQuestionSchema>> = [];
+
+  const pushIfUnique = (item: z.infer<typeof GeneratedQuestionSchema>) => {
+    const key = normalizeQuestionKey(item.questionText);
+    if (!key || seen.has(key) || generated.length >= params.neededCount) return;
+    seen.add(key);
+    generated.push(item);
+  };
+
+  // 1. Glossary-based vocabulary comprehension questions
+  const glossary = Array.isArray(params.vocabularyGlossary) ? params.vocabularyGlossary : [];
+  for (const g of glossary) {
+    if (generated.length >= params.neededCount) break;
+    const term = (g.term || g.word || '').trim();
+    const def = (g.simpleDefinition || '').trim();
+    if (!term || def.length < 6) continue;
+    pushIfUnique({
+      questionText: `Based on "${title}", what does the key term "${term}" mean?`,
+      options: [
+        def,
+        'A mathematical symbol only used in music',
+        'A type of heavy winter storm cloud',
+        'A wooden tool used only for painting walls',
+      ],
+      correctAnswer: 0,
+      explanation: `In this passage glossary, "${term}" is defined as: ${def}`,
+      simplifiedExplanation: `"${term}" means: ${def}`,
+      difficulty: diff,
+      concept: 'Contextual Vocabulary',
+    });
+  }
+
+  // 2. Passage-sentence evidence and cloze comprehension questions
+  const sentences = (params.lessonText || '')
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 35 && s.split(/\s+/).length >= 6);
+
+  const fallbackDistractorPool = [
+    'gravity',
+    'compass',
+    'mountain',
+    'lantern',
+    'harbor',
+    'desert',
+    'glacier',
+    'crystal',
+    'horizon',
+    'bridge',
+  ];
+
+  // Collect passage candidate content words for realistic cloze distractors
+  const passageContentWords = Array.from(
+    new Set(
+      (params.lessonText || '')
+        .toLowerCase()
+        .match(/\b[a-z]{5,14}\b/g) || []
+    )
+  ).filter((w) => !STOPWORDS.has(w));
+
+  for (const sentence of sentences) {
+    if (generated.length >= params.neededCount) break;
+    const wordsInSentence = sentence.match(/\b[a-z]{5,14}\b/gi) || [];
+    const targetWord = wordsInSentence.find((w) => !STOPWORDS.has(w.toLowerCase()));
+    if (!targetWord) continue;
+
+    const blanked = sentence.replace(new RegExp(`\\b${targetWord}\\b`), '_____');
+    if (blanked === sentence) continue;
+
+    const lowerTarget = targetWord.toLowerCase();
+    const distractors = [
+      ...passageContentWords.filter((w) => w !== lowerTarget),
+      ...fallbackDistractorPool.filter((w) => w !== lowerTarget),
+    ].slice(0, 3);
+
+    if (distractors.length < 3) continue;
+
+    pushIfUnique({
+      questionText: `Which word from the reading passage best completes this sentence: "${blanked}"?`,
+      options: [targetWord, ...distractors],
+      correctAnswer: 0,
+      explanation: `The passage explicitly writes: "${sentence}"`,
+      simplifiedExplanation: `The exact word used in the sentence is "${targetWord}".`,
+      difficulty: diff,
+      concept: 'Contextual Comprehension',
+    });
+  }
+
+  // 3. Direct passage-evidence questions if still short
+  for (let i = 0; i < sentences.length && generated.length < params.neededCount; i++) {
+    const s = sentences[i];
+    pushIfUnique({
+      questionText: `Which detail is directly supported by passage part ${i + 1} of "${title}"?`,
+      options: [
+        s.length > 180 ? `${s.slice(0, 177)}...` : s,
+        'Submarines must always turn off sonar in deep caves',
+        'All deserts receive heavy snow every week of the year',
+        'Ancient clocks operated exclusively using radio waves',
+      ],
+      correctAnswer: 0,
+      explanation: `The passage directly states this detail in sentence ${i + 1}.`,
+      simplifiedExplanation: 'That detail comes straight from this reading chapter.',
+      difficulty: diff,
+      concept: 'Textual Evidence',
+    });
+  }
+
+  // 4. General topic reflection checks as a last safety net
+  const topicPrompts = [
+    {
+      q: `What is a helpful reading strategy when reviewing unfamiliar parts of "${title}"?`,
+      opts: [
+        'Use bimodal audio and tap difficult words for syllable definitions',
+        'Skip every paragraph that has more than five words',
+        'Disable line focus and read as fast as possible without pausing',
+        'Ignore every clue inside the text passage',
+      ],
+      exp: 'Combining synchronized audio, vocabulary lookup, and careful re-reading improves comprehension.',
+      simp: 'Listening with audio and tapping tricky words helps unlock the meaning.',
+      concept: 'Metacognitive Strategy',
+    },
+    {
+      q: `Why should you check both main ideas and supporting details in "${title}"?`,
+      opts: [
+        'Supporting details explain how and why the chapter ideas work',
+        'Supporting details replace the title completely',
+        'Details always contradict the main passage',
+        'Details are only decorative and unrelated to questions',
+      ],
+      exp: 'Supporting facts connect specific evidence in the passage to the main concept.',
+      simp: 'Details in the story explain why the main idea is true.',
+      concept: 'Main Idea & Details',
+    },
+  ];
+  for (const tp of topicPrompts) {
+    if (generated.length >= params.neededCount) break;
+    pushIfUnique({
+      questionText: tp.q,
+      options: tp.opts,
+      correctAnswer: 0,
+      explanation: tp.exp,
+      simplifiedExplanation: tp.simp,
+      difficulty: diff,
+      concept: tp.concept,
+    });
+  }
+
+  return shuffleQuestionOptions(generated);
+}
 
 function shuffleQuestionOptions<T extends { options: string[]; correctAnswer: number }>(questions: T[]) {
   return questions.map((q) => {
@@ -419,6 +598,78 @@ Return strict JSON:
     };
   }
 
+  static ensureMinimumQuestions(
+    existingQuestions: any[],
+    context: {
+      lessonText: string;
+      lessonTitle?: string;
+      difficulty?: 'EASY' | 'MEDIUM' | 'HARD';
+      vocabularyGlossary?: Array<{ term?: string; word?: string; simpleDefinition?: string; example?: string }>;
+    },
+    minCount = MIN_QUESTIONS_PER_CHAPTER
+  ) {
+    const diff = (context.difficulty || 'MEDIUM').toUpperCase() as 'EASY' | 'MEDIUM' | 'HARD';
+    const seen = new Set<string>();
+    const deduped: any[] = [];
+    for (const q of existingQuestions || []) {
+      const key = normalizeQuestionKey(q?.questionText || '');
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      deduped.push(q);
+    }
+    if (deduped.length >= minCount) return deduped;
+
+    const extras = buildPassageGroundedQuestions({
+      lessonText: context.lessonText,
+      lessonTitle: context.lessonTitle,
+      difficulty: diff,
+      vocabularyGlossary: context.vocabularyGlossary,
+      existingTexts: seen,
+      neededCount: minCount - deduped.length,
+    });
+    return [...deduped, ...extras];
+  }
+
+  static async ensureLessonHasMinimumQuestions(lesson: any, existingQuestions: any[], minCount = MIN_QUESTIONS_PER_CHAPTER) {
+    const current = Array.isArray(existingQuestions) ? existingQuestions : [];
+    if (current.length >= minCount) return current;
+
+    const seen = new Set(current.map((q: any) => normalizeQuestionKey(q.questionText || '')));
+    const missing = buildPassageGroundedQuestions({
+      lessonText: lesson.content || lesson.simplifiedContent || '',
+      lessonTitle: lesson.title,
+      difficulty: (lesson.difficulty || 'MEDIUM') as 'EASY' | 'MEDIUM' | 'HARD',
+      vocabularyGlossary: lesson.vocabularyGlossary,
+      existingTexts: seen,
+      neededCount: minCount - current.length,
+    });
+
+    if (missing.length === 0) return current;
+
+    const insertedDocs = await QuestionModel.insertMany(
+      missing.map((q) => ({
+        lessonId: lesson._id,
+        questionText: q.questionText,
+        options: q.options,
+        correctAnswer: q.correctAnswer,
+        explanation: q.explanation,
+        simplifiedExplanation: q.simplifiedExplanation,
+        difficulty: q.difficulty,
+        concept: q.concept,
+        isAIGenerated: Boolean(lesson.isAIGenerated),
+        promptVersion: PROMPT_VERSION,
+      }))
+    );
+
+    return [
+      ...current,
+      ...insertedDocs.map((doc) => ({
+        ...doc.toObject(),
+        id: doc._id.toString(),
+      })),
+    ];
+  }
+
   static async generateDynamicQuestions(params: {
     lessonId?: string;
     lessonText: string;
@@ -434,11 +685,11 @@ Return strict JSON:
     }
 
     const prompt = `You are a reading specialist supporting dyslexic students.
-Create 3 distinct, factual multiple-choice questions strictly grounded in this lesson text at ${diff} difficulty.
+Create at least ${MIN_QUESTIONS_PER_CHAPTER} distinct (5 recommended), factual multiple-choice questions strictly grounded in this lesson text at ${diff} difficulty, covering recall, vocabulary-in-context, cause-and-effect, specific detail, and inference.
 Lesson Title: "${params.lessonTitle || 'Reading Chapter'}"
 Passage: """${params.lessonText.slice(0, 3500)}"""
 
-Return ONLY a JSON array of 3 objects with schema:
+Return ONLY a JSON array of 5 objects with schema:
 [
   {
     "questionText": "Clear single question?",
@@ -451,13 +702,21 @@ Return ONLY a JSON array of 3 objects with schema:
   }
 ]`;
 
-    const gemini = await callGeminiJSON(prompt, GeneratedQuestionsArraySchema, 1200);
+    const gemini = await callGeminiJSON(prompt, GeneratedQuestionsArraySchema, 2400);
     let questions: any[];
     let provider: 'gemini' | 'fallback' = 'fallback';
     let modelUsed = 'curriculum-fallback-synthesizer';
 
     if (gemini) {
-      questions = shuffleQuestionOptions(gemini.parsed);
+      questions = AIService.ensureMinimumQuestions(
+        shuffleQuestionOptions(gemini.parsed),
+        {
+          lessonText: params.lessonText,
+          lessonTitle: params.lessonTitle,
+          difficulty: diff,
+        },
+        MIN_QUESTIONS_PER_CHAPTER
+      );
       provider = 'gemini';
       modelUsed = gemini.modelUsed;
       await this.logAIInteraction({
@@ -472,12 +731,16 @@ Return ONLY a JSON array of 3 objects with schema:
         latencyMs: gemini.latencyMs,
       });
     } else {
-      // Deterministic contextual synthesis matched against seeded catalog or passage sentences
-      const matchedSeed =
-        SEED_LESSONS.find((l) =>
-          params.lessonTitle?.toLowerCase().includes(l.title.toLowerCase().slice(12))
-        ) || SEED_LESSONS[0];
-      questions = shuffleQuestionOptions(matchedSeed.questions);
+      // Synthesize passage-grounded questions directly from the active lesson text
+      questions = AIService.ensureMinimumQuestions(
+        [],
+        {
+          lessonText: params.lessonText,
+          lessonTitle: params.lessonTitle,
+          difficulty: diff,
+        },
+        MIN_QUESTIONS_PER_CHAPTER
+      );
       await this.logAIInteraction({
         studentId: params.studentId,
         userId: params.userId,
@@ -559,15 +822,17 @@ Return ONLY a JSON array of 3 objects with schema:
 
     const prompt = `You are an educational curriculum designer for dyslexic learners.
 Create a brand-new reading chapter numbered ${orderNum} at ${diff} difficulty about: "${topicHint}".
+IMPORTANT: The "questions" array MUST contain at least ${MIN_QUESTIONS_PER_CHAPTER} distinct multiple-choice questions (exactly 5 recommended) grounded in the passage, covering (1) Literal Recall, (2) Contextual Vocabulary, (3) Detail Reasoning, (4) Cause & Effect, and (5) Main Idea / Inference.
 Return strict JSON with this structure:
 {
   "title": "Chapter ${orderNum}: Compelling Title",
   "summary": "1-2 clear engaging sentences",
   "category": "Science & Nature",
-  "content": "140-200 word rich educational passage using vivid, clear prose",
-  "simplifiedContent": "75-110 word dyslexia-friendly rewrite using short direct sentences",
+  "content": "150-220 word rich educational passage using vivid, clear prose",
+  "simplifiedContent": "80-115 word dyslexia-friendly rewrite using short direct sentences",
   "vocabularyGlossary": [
-    { "term": "word", "simpleDefinition": "short clear meaning", "example": "short example sentence" }
+    { "term": "word", "simpleDefinition": "short clear meaning", "example": "short example sentence" },
+    { "term": "second term", "simpleDefinition": "short clear meaning", "example": "short example sentence" }
   ],
   "questions": [
     {
@@ -577,27 +842,30 @@ Return strict JSON with this structure:
       "explanation": "Text-supported explanation",
       "simplifiedExplanation": "Short explanation",
       "difficulty": "${diff}",
-      "concept": "Reading Skill"
-    },
-    {
-      "questionText": "Question 2?",
-      "options": ["Option A", "Option B", "Option C", "Option D"],
-      "correctAnswer": 0,
-      "explanation": "Text-supported explanation",
-      "simplifiedExplanation": "Short explanation",
-      "difficulty": "${diff}",
-      "concept": "Inference"
+      "concept": "Literal Recall"
     }
   ]
 }`;
 
-    const gemini = await callGeminiJSON(prompt, GeneratedChapterSchema, 2000);
+    const gemini = await callGeminiJSON(prompt, GeneratedChapterSchema, 3400);
     let chapterData: z.infer<typeof GeneratedChapterSchema>;
     let provider: 'gemini' | 'fallback' = 'fallback';
     let modelUsed = 'curriculum-fallback-chapter';
 
     if (gemini) {
-      chapterData = gemini.parsed;
+      chapterData = {
+        ...gemini.parsed,
+        questions: AIService.ensureMinimumQuestions(
+          gemini.parsed.questions,
+          {
+            lessonText: gemini.parsed.content,
+            lessonTitle: gemini.parsed.title,
+            difficulty: diff,
+            vocabularyGlossary: gemini.parsed.vocabularyGlossary,
+          },
+          MIN_QUESTIONS_PER_CHAPTER
+        ),
+      };
       provider = 'gemini';
       modelUsed = gemini.modelUsed;
     } else {
@@ -610,11 +878,20 @@ Return strict JSON with this structure:
         content: fallback.content,
         simplifiedContent: fallback.simplifiedContent,
         vocabularyGlossary: fallback.vocabularyGlossary,
-        questions: fallback.questions.map((q) => ({
-          ...q,
-          options: q.options.slice(0, 4),
-          correctAnswer: Math.min(q.correctAnswer, 3),
-        })),
+        questions: AIService.ensureMinimumQuestions(
+          fallback.questions.map((q) => ({
+            ...q,
+            options: q.options.slice(0, 4),
+            correctAnswer: Math.min(q.correctAnswer, 3),
+          })),
+          {
+            lessonText: fallback.content,
+            lessonTitle: fallback.title,
+            difficulty: diff,
+            vocabularyGlossary: fallback.vocabularyGlossary,
+          },
+          MIN_QUESTIONS_PER_CHAPTER
+        ),
       };
     }
 
