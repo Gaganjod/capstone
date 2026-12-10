@@ -1,52 +1,28 @@
 import { Request, Response } from 'express';
-import { prisma } from '../config/db';
+import { asyncHandler } from '../middleware/error.middleware';
+import { AccessibilityPreferenceModel } from '../models';
+import { LearnerService } from '../services/learner.service';
 
 export class AccessibilityController {
-  static async getSettings(req: Request, res: Response) {
-    try {
-      const { studentId } = req.params;
-      let settings = await prisma.accessibilityPreference.findUnique({
-        where: { studentId },
-      });
-
-      if (!settings) {
-        settings = await prisma.accessibilityPreference.create({
-          data: {
-            studentId,
-            fontSize: 'medium',
-            fontFamily: 'OpenDyslexic',
-            letterSpacing: 'wide',
-            lineSpacing: 'comfortable',
-            readingSpeed: 1.0,
-            audioAutoPlay: true,
-            highlightReading: true,
-            highContrast: false,
-            focusOverlay: false,
-          },
-        });
-      }
-
-      return res.status(200).json(settings);
-    } catch (err: any) {
-      return res.status(500).json({ error: err.message || 'Failed to fetch accessibility settings' });
+  static getSettings = asyncHandler(async (req: Request, res: Response) => {
+    const profile = await LearnerService.resolveStudentProfile(req.params.studentId);
+    let settings = await AccessibilityPreferenceModel.findOne({ studentId: profile._id });
+    if (!settings) {
+      settings = await AccessibilityPreferenceModel.create({ studentId: profile._id });
     }
-  }
+    res.status(200).json(settings);
+  });
 
-  static async updateSettings(req: Request, res: Response) {
-    try {
-      const { studentId, ...data } = req.body;
-      const settings = await prisma.accessibilityPreference.upsert({
-        where: { studentId },
-        update: data,
-        create: {
-          studentId,
-          ...data,
-        },
-      });
+  static updateSettings = asyncHandler(async (req: Request, res: Response) => {
+    const targetId = req.params.studentId || req.body.studentId;
+    const profile = await LearnerService.resolveStudentProfile(targetId);
 
-      return res.status(200).json(settings);
-    } catch (err: any) {
-      return res.status(500).json({ error: err.message || 'Failed to update accessibility settings' });
-    }
-  }
+    const { studentId: _ignored, ...updates } = req.body;
+    const settings = await AccessibilityPreferenceModel.findOneAndUpdate(
+      { studentId: profile._id },
+      { $set: updates },
+      { upsert: true, returnDocument: 'after', runValidators: true }
+    );
+    res.status(200).json(settings);
+  });
 }

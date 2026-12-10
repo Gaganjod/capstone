@@ -1,24 +1,29 @@
 {
   "name": "adaptlearn-backend",
   "version": "1.0.0",
-  "description": "Express.js + TypeScript + Prisma Backend for AdaptLearn AI",
+  "description": "Express.js + TypeScript + MongoDB/Mongoose Backend for AdaptLearn AI",
   "main": "src/server.ts",
   "scripts": {
     "dev": "ts-node-dev --respawn --transpile-only src/server.ts",
-    "build": "prisma generate && tsc",
+    "build": "tsc",
     "start": "node dist/server.js",
-    "db:push": "prisma db push",
-    "db:seed": "ts-node src/seed.ts",
-    "db:studio": "prisma studio"
+    "lint": "tsc --noEmit",
+    "test": "npm run build && node --test tests/unit.test.mjs",
+    "db:seed": "ts-node src/scripts/seedMongo.ts",
+    "db:migrate:sqlite": "ts-node src/scripts/migrateSqliteToMongo.ts"
   },
   "dependencies": {
-    "@prisma/client": "^5.10.0",
     "axios": "^1.6.7",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.18.3",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0",
     "jsonwebtoken": "^9.0.2",
+    "mongoose": "^9.13.4",
+    "swagger-jsdoc": "^6.3.0",
+    "swagger-ui-express": "^5.0.1",
     "zod": "^3.22.4"
   },
   "devDependencies": {
@@ -27,7 +32,8 @@
     "@types/express": "^4.17.21",
     "@types/jsonwebtoken": "^9.0.5",
     "@types/node": "^20.11.20",
-    "prisma": "^5.10.0",
+    "@types/swagger-jsdoc": "^6.0.4",
+    "@types/swagger-ui-express": "^4.1.8",
     "ts-node": "^10.9.2",
     "ts-node-dev": "^2.0.0",
     "typescript": "^5.3.3"

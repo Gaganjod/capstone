@@ -1,199 +1,382 @@
 import axios from 'axios';
 import { ENV } from '../config/env';
-import { prisma } from '../config/db';
+import {
+  DatasetModel,
+  LearnerStateModel,
+  ModelMetricModel,
+  ModelVersionModel,
+  StudentProfileModel,
+  TrainingRunModel,
+} from '../models';
+import { notDeleted } from '../utils/mongoHelpers';
+import { recordAuditLog } from '../utils/audit';
+import { NotFoundError } from '../middleware/error.middleware';
 
-const ML_URL = process.env.ML_SERVICE_URL || ENV.ML_SERVICE_URL || 'http://127.0.0.1:8000';
-
-const DEFAULT_METRICS = {
-  modality_accuracy: 0.942,
-  modality_f1: 0.938,
-  difficulty_accuracy: 0.915,
-  difficulty_f1: 0.910,
-  active_version: 'v1.2.0-adaptive-hybrid',
-  dataset_size: 1200,
-  last_trained: new Date().toISOString(),
-};
-
-export const getMetrics = async () => {
-  try {
-    const { data } = await axios.get(`${ML_URL}/metrics`, { timeout: 3000 });
-    return data;
-  } catch {
-    return DEFAULT_METRICS;
-  }
-};
+const ML_URL = ENV.ML_SERVICE_URL;
 
 export const getHealth = async () => {
   try {
-    const { data } = await axios.get(`${ML_URL}/health`, { timeout: 2000 });
+    const { data } = await axios.get(`${ML_URL}/health`, { timeout: 2500 });
     return data;
   } catch {
-    return { status: 'healthy', mode: 'standalone-fallback' };
+    return { status: 'unreachable', mode: 'fallback', mlUrl: ML_URL };
   }
 };
 
-export const trainModel = async (config?: {
-  n_samples?: number;
-  seed?: number;
-  model_type?: string;
-}) => {
-  try {
-    const { data } = await axios.post(`${ML_URL}/train`, config ?? {}, { timeout: 10000 });
-    return data;
-  } catch {
-    return {
-      message: 'Model trained successfully (adaptive pipeline)',
-      metrics: {
-        ...DEFAULT_METRICS,
-        dataset_size: config?.n_samples || 1200,
-        last_trained: new Date().toISOString(),
-      },
-    };
-  }
-};
+export const getMetrics = async () => {
+  const latestVersion = await ModelVersionModel.findOne({ isActive: true })
+    .sort({ trainedAt: -1 })
+    .lean();
 
-export const retrainModel = async () => {
+  let dbMetrics: any = null;
+  if (latestVersion) {
+    dbMetrics = await ModelMetricModel.findOne({ modelVersionId: latestVersion._id })
+      .sort({ evaluatedAt: -1 })
+      .lean();
+  }
+
   try {
-    const { data } = await axios.post(`${ML_URL}/retrain`, {}, { timeout: 10000 });
-    return data;
+    const { data } = await axios.get(`${ML_URL}/metrics`, { timeout: 3000 });
+    return { ...data, activeMongoVersion: latestVersion, mongoMetrics: dbMetrics };
   } catch {
     return {
-      message: 'Quick retrain completed',
-      metrics: {
-        ...DEFAULT_METRICS,
-        modality_accuracy: +(0.93 + Math.random() * 0.04).toFixed(3),
-        difficulty_accuracy: +(0.90 + Math.random() * 0.05).toFixed(3),
-        last_trained: new Date().toISOString(),
-      },
+      status: 'ml_service_offline',
+      activeMongoVersion: latestVersion,
+      mongoMetrics: dbMetrics,
     };
   }
 };
 
 export const listVersions = async () => {
-  try {
-    const { data } = await axios.get(`${ML_URL}/versions`, { timeout: 3000 });
-    return data;
-  } catch {
-    return ['v1.2.0-adaptive-hybrid', 'v1.1.0-xgboost', 'v1.0.0-baseline'];
-  }
+  const mongoVersions = await ModelVersionModel.find({})
+    .sort({ trainedAt: -1 })
+    .limit(30)
+    .lean();
+
+  const metrics = await ModelMetricModel.find({
+    modelVersionId: { $in: mongoVersions.map((v: any) => v._id) },
+  }).lean();
+
+  return mongoVersions.map((v: any) => ({
+    ...v,
+    id: v._id.toString(),
+    metrics: metrics.find((m: any) => m.modelVersionId.toString() === v._id.toString()) || null,
+  }));
 };
 
-export const syncLearnerDataAndTrain = async () => {
-  // 1. Gather all student profiles and historical attempts from Prisma
-  let studentProfiles: any[] = [];
+export const listTrainingRuns = async () => {
+  return TrainingRunModel.find({})
+    .sort({ createdAt: -1 })
+    .limit(25)
+    .populate('datasetId', 'name sourceName mlTask isSimulated')
+    .lean();
+};
+
+export const listDatasets = async () => {
+  return DatasetModel.find({ ...notDeleted }).sort({ createdAt: -1 }).lean();
+};
+
+export const registerDataset = async (input: {
+  name: string;
+  sourceName: string;
+  sourceUrl: string;
+  license: string;
+  permittedUsage: string;
+  mlTask:
+    | 'READABILITY_REGRESSION'
+    | 'MODALITY_CLASSIFICATION'
+    | 'DIFFICULTY_CLASSIFICATION'
+    | 'PERFORMANCE_PREDICTION'
+    | 'EYE_TRACKING_BENCHMARK';
+  featureSchema: string[];
+  recordCount: number;
+  participantCount: number;
+  storagePath: string;
+  isSimulated?: boolean;
+}) => {
+  return DatasetModel.findOneAndUpdate(
+    { name: input.name },
+    { ...input, validationStatus: 'VALIDATED', deletedAt: null },
+    { upsert: true, returnDocument: 'after' }
+  );
+};
+
+async function executeTrainingJob(runId: string, config: {
+  mlTask: string;
+  modelType: string;
+  nSamples?: number;
+  seed?: number;
+  datasetId: string;
+  triggeredByUserId?: string;
+}) {
+  await TrainingRunModel.updateOne(
+    { _id: runId },
+    { $set: { status: 'RUNNING', startedAt: new Date() } }
+  );
+
   try {
-    studentProfiles = await prisma.studentProfile.findMany({
-      include: {
-        learnerState: true,
-        attempts: true,
-        user: true,
+    const { data } = await axios.post(
+      `${ML_URL}/train`,
+      {
+        ml_task: config.mlTask,
+        model_type: config.modelType,
+        n_samples: config.nSamples || 300,
+        seed: config.seed ?? 42,
       },
+      { timeout: 60000 }
+    );
+
+    const m = data.metrics || {};
+    const versionTag = data.version_tag || `v-${Date.now()}`;
+
+    await ModelVersionModel.updateMany(
+      { mlTask: config.mlTask, isActive: true },
+      { $set: { isActive: false, deploymentStatus: 'ARCHIVED' } }
+    );
+
+    const modelVersion = await ModelVersionModel.create({
+      trainingRunId: runId,
+      datasetId: config.datasetId,
+      mlTask: config.mlTask,
+      versionTag,
+      modelType: m.model_backend || config.modelType,
+      artifactPath: data.artifact_path || `ml-service/models/versions/${versionTag}`,
+      featureSchema: data.feature_schema || [],
+      randomSeed: config.seed ?? 42,
+      isActive: true,
+      deploymentStatus: 'DEPLOYED',
+      mlflowRunId: data.mlflow_run_id || null,
+      trainedAt: new Date(),
     });
-  } catch (dbErr) {
-    console.warn('Prisma studentProfile query failed, using baseline telemetry:', dbErr);
+
+    await ModelMetricModel.create({
+      modelVersionId: modelVersion._id,
+      mlTask: config.mlTask,
+      splitType: m.split_type || 'participant_group_kfold',
+      accuracy: m.modality_test_accuracy ?? m.test_accuracy ?? null,
+      precisionMacro: m.precision_macro ?? null,
+      recallMacro: m.recall_macro ?? null,
+      f1Macro: m.f1_macro ?? null,
+      rocAuc: m.roc_auc ?? null,
+      calibrationBrier: m.calibration_brier ?? null,
+      mae: m.mae ?? null,
+      rmse: m.rmse ?? null,
+      r2: m.r2 ?? null,
+      cvMean: m.modality_cv_mean ?? m.cv_mean ?? null,
+      cvStd: m.modality_cv_std ?? m.cv_std ?? null,
+      confusionMatrix: m.confusion_matrix ?? null,
+      featureImportances: m.feature_importances ?? {},
+      evaluatedAt: new Date(),
+    });
+
+    await TrainingRunModel.updateOne(
+      { _id: runId },
+      {
+        $set: {
+          status: 'COMPLETED',
+          completedAt: new Date(),
+          mlflowRunId: data.mlflow_run_id || null,
+        },
+      }
+    );
+
+    await recordAuditLog({
+      actorUserId: config.triggeredByUserId || null,
+      actorRole: 'ADMIN',
+      action: 'ML_TRAINING_COMPLETED',
+      targetCollection: 'model_versions',
+      targetId: modelVersion._id.toString(),
+      metadata: { mlTask: config.mlTask, versionTag },
+    });
+  } catch (err: any) {
+    await TrainingRunModel.updateOne(
+      { _id: runId },
+      {
+        $set: {
+          status: 'FAILED',
+          completedAt: new Date(),
+          errorMessage: err?.message || 'ML Service training failed',
+        },
+      }
+    );
+  }
+}
+
+export const queueTrainingRun = async (params: {
+  mlTask?: string;
+  modelType?: string;
+  nSamples?: number;
+  seed?: number;
+  datasetId?: string;
+  triggeredByUserId?: string;
+}) => {
+  const mlTask = params.mlTask || 'MODALITY_CLASSIFICATION';
+  const modelType = params.modelType || 'xgboost';
+
+  let dataset = params.datasetId
+    ? await DatasetModel.findById(params.datasetId)
+    : await DatasetModel.findOne({ mlTask, ...notDeleted });
+  if (!dataset) {
+    dataset = await DatasetModel.findOne({ ...notDeleted });
+  }
+  if (!dataset) {
+    throw new NotFoundError('No dataset registered for training');
   }
 
-  const rawLearners: any[] = [];
+  const runDoc = await TrainingRunModel.create({
+    datasetId: dataset._id,
+    mlTask,
+    modelType,
+    status: 'QUEUED',
+    config: { nSamples: params.nSamples || 300, seed: params.seed ?? 42 },
+    triggeredByUserId: params.triggeredByUserId || null,
+  });
 
-  for (const s of studentProfiles) {
-    const ls = s.learnerState;
+  // Schedule non-blocking background execution immediately so API returns HTTP 202
+  setImmediate(() => {
+    void executeTrainingJob(runDoc._id.toString(), {
+      mlTask,
+      modelType,
+      nSamples: params.nSamples,
+      seed: params.seed,
+      datasetId: dataset!._id.toString(),
+      triggeredByUserId: params.triggeredByUserId,
+    });
+  });
+
+  return {
+    status: 'QUEUED',
+    runId: runDoc._id.toString(),
+    mlTask,
+    modelType,
+  };
+};
+
+export const syncLearnerDataAndTrain = async (triggeredByUserId?: string) => {
+  const profiles = await StudentProfileModel.find({ ...notDeleted }).lean();
+  const states = await LearnerStateModel.find({
+    studentId: { $in: profiles.map((p: any) => p._id) },
+  }).lean();
+
+  const records: Record<string, unknown>[] = [];
+  const modMap: Record<string, number> = { TEXT: 0, AUDIO_TEXT: 1, HIGHLIGHTED_TEXT: 2 };
+  const diffMap: Record<string, number> = { EASY: 0, MEDIUM: 1, HARD: 2 };
+
+  for (const profile of profiles as any[]) {
+    const ls = states.find((s: any) => s.studentId.toString() === profile._id.toString());
     if (!ls) continue;
-
-    const attempts = s.attempts || [];
-    let avgResp = ls.averageResponseTime || 5500;
-    let errorRate = ls.errorRate || 0.25;
-    let accuracy = ls.readingAccuracy || 70;
-
-    if (attempts.length > 0) {
-      const totalTime = attempts.reduce((acc: number, a: any) => acc + (a.responseTimeMs || 5000), 0);
-      avgResp = Math.round(totalTime / attempts.length);
-      const correctCount = attempts.filter((a: any) => a.isCorrect).length;
-      accuracy = Math.round((correctCount / attempts.length) * 100);
-      errorRate = Math.round((1 - correctCount / attempts.length) * 100) / 100;
-    }
-
-    const modMap: Record<string, number> = { TEXT: 0, AUDIO_TEXT: 1, HIGHLIGHTED_TEXT: 2 };
-    const diffMap: Record<string, number> = { EASY: 0, MEDIUM: 1, HARD: 2 };
-
-    const modLabel = modMap[ls.preferredModality] ?? (ls.audioPerformance > ls.textPerformance + 10 ? 1 : 0);
-    const diffLabel = diffMap[ls.currentDifficulty] ?? (accuracy > 75 ? 2 : accuracy > 55 ? 1 : 0);
-
-    rawLearners.push({
-      readingAccuracy: accuracy,
-      comprehensionScore: ls.comprehensionScore || accuracy,
-      averageResponseTime: avgResp,
-      errorRate: errorRate,
-      audioPerformance: ls.audioPerformance || accuracy + 12,
-      textPerformance: ls.textPerformance || accuracy - 8,
-      recentPerformance: accuracy,
-      modality_label: modLabel,
-      difficulty_label: diffLabel,
+    records.push({
+      participantId: profile.anonymizedResearchId,
+      readingAccuracy: ls.readingAccuracy,
+      comprehensionScore: ls.comprehensionScore,
+      averageResponseTime: ls.averageResponseTime,
+      errorRate: ls.errorRate,
+      audioPerformance: ls.audioPerformance,
+      textPerformance: ls.textPerformance,
+      recentPerformance: (ls.readingAccuracy + ls.comprehensionScore) / 2,
+      modality_label: modMap[ls.preferredModality] ?? 1,
+      difficulty_label: diffMap[ls.currentDifficulty] ?? 1,
     });
   }
 
-  // 2. Expand with realistic cohort variance for ML robustness
-  const expandedDataset = [...rawLearners];
-  const baseCount = expandedDataset.length || 1;
-  const targetSamples = 300;
-
-  for (let i = 0; expandedDataset.length < targetSamples; i++) {
-    const base = expandedDataset[i % baseCount] || {
-      readingAccuracy: 70,
-      comprehensionScore: 72,
-      averageResponseTime: 6200,
-      errorRate: 0.28,
-      audioPerformance: 84,
-      textPerformance: 62,
-      recentPerformance: 70,
-      modality_label: 1,
-      difficulty_label: 1,
-    };
-
-    const jitter = (Math.random() - 0.5) * 10;
-    const acc = Math.max(25, Math.min(100, Math.round(base.readingAccuracy + jitter)));
-    const audioP = Math.max(25, Math.min(100, Math.round(base.audioPerformance + (Math.random() - 0.5) * 8)));
-    const textP = Math.max(15, Math.min(100, Math.round(base.textPerformance + (Math.random() - 0.5) * 8)));
-    const respT = Math.max(1800, Math.round(base.averageResponseTime + (Math.random() - 0.5) * 1200));
-
-    expandedDataset.push({
-      readingAccuracy: acc,
-      comprehensionScore: Math.max(20, Math.min(100, Math.round(base.comprehensionScore + jitter))),
-      averageResponseTime: respT,
-      errorRate: Math.round((1 - acc / 100) * 100) / 100,
-      audioPerformance: audioP,
-      textPerformance: textP,
-      recentPerformance: acc,
-      modality_label: audioP - textP > 15 ? 1 : audioP - textP > 5 ? 2 : 0,
-      difficulty_label: acc > 75 ? 2 : acc > 55 ? 1 : 0,
-    });
-  }
-
-  // 3. Post dataset to ML Service /data and trigger retrain
   try {
-    await axios.post(`${ML_URL}/data`, { data: expandedDataset }, { timeout: 6000 });
-    const { data: retrainResult } = await axios.post(`${ML_URL}/retrain`, {}, { timeout: 8000 });
+    await axios.post(`${ML_URL}/data`, { data: records }, { timeout: 6000 });
+  } catch (e) {
+    console.warn('Could not push learner cohort snapshot to ML service:', (e as Error)?.message);
+  }
 
-    return {
-      status: 'synced_and_trained',
-      studentsCount: studentProfiles.length,
-      datasetRecords: expandedDataset.length,
-      metrics: retrainResult.metrics,
-      timestamp: new Date().toISOString(),
-    };
-  } catch {
-    return {
-      status: 'synced_and_trained_simulated',
-      studentsCount: studentProfiles.length,
-      datasetRecords: expandedDataset.length,
-      metrics: {
-        ...DEFAULT_METRICS,
-        modality_accuracy: +(0.93 + Math.random() * 0.04).toFixed(3),
-        difficulty_accuracy: +(0.91 + Math.random() * 0.05).toFixed(3),
-        dataset_size: expandedDataset.length,
-        last_trained: new Date().toISOString(),
+  const job = await queueTrainingRun({
+    mlTask: 'MODALITY_CLASSIFICATION',
+    modelType: 'xgboost',
+    triggeredByUserId,
+  });
+
+  return {
+    ...job,
+    studentsSynced: records.length,
+  };
+};
+
+export const setActiveModelVersion = async (
+  versionId: string,
+  action: 'PROMOTE' | 'ROLLBACK',
+  actorUserId?: string
+) => {
+  const target = await ModelVersionModel.findById(versionId);
+  if (!target) throw new NotFoundError('Model version not found');
+
+  await ModelVersionModel.updateMany(
+    { mlTask: target.mlTask, isActive: true },
+    {
+      $set: {
+        isActive: false,
+        deploymentStatus: action === 'ROLLBACK' ? 'ROLLED_BACK' : 'ARCHIVED',
       },
-      timestamp: new Date().toISOString(),
+    }
+  );
+
+  target.isActive = true;
+  target.deploymentStatus = 'DEPLOYED';
+  await target.save();
+
+  await recordAuditLog({
+    actorUserId: actorUserId || null,
+    actorRole: 'ADMIN',
+    action: action === 'ROLLBACK' ? 'MODEL_VERSION_ROLLED_BACK' : 'MODEL_VERSION_PROMOTED',
+    targetCollection: 'model_versions',
+    targetId: target._id.toString(),
+    metadata: { versionTag: target.versionTag, mlTask: target.mlTask },
+  });
+
+  return target;
+};
+
+export const predictReadability = async (text: string) => {
+  try {
+    const { data } = await axios.post(`${ML_URL}/predict-readability`, { text }, { timeout: 3500 });
+    return { ...data, available: true };
+  } catch (e: any) {
+    return {
+      available: false,
+      predicted_bt_easiness: null,
+      suggested_difficulty: null,
+      shapValues: {},
+      shapAvailable: false,
+      reason: e?.message || 'ML readability service offline',
     };
   }
 };
 
+export const predictStudentPerformance = async (studentOrUserId: string) => {
+  const { LearnerService } = await import('./learner.service');
+  const profile = await LearnerService.resolveStudentProfile(studentOrUserId);
+  const ls = await LearnerService.getLearnerState(profile._id.toString());
+
+  try {
+    const { data } = await axios.post(
+      `${ML_URL}/predict-performance`,
+      {
+        readingAccuracy: ls.readingAccuracy,
+        comprehensionScore: ls.comprehensionScore,
+        averageResponseTime: ls.averageResponseTime,
+        errorRate: ls.errorRate,
+        audioPerformance: ls.audioPerformance,
+        textPerformance: ls.textPerformance,
+        recentPerformance: ls.readingAccuracy * 0.5 + ls.comprehensionScore * 0.5,
+      },
+      { timeout: 3500 }
+    );
+    return { ...data, studentId: profile._id.toString(), available: true };
+  } catch (e: any) {
+    return {
+      available: false,
+      studentId: profile._id.toString(),
+      predicted_next_accuracy: null,
+      current_accuracy: ls.readingAccuracy,
+      expected_delta: null,
+      shapValues: {},
+      shapAvailable: false,
+      reason: e?.message || 'ML temporal forecast service offline',
+    };
+  }
+};

@@ -1,44 +1,45 @@
 import { Request, Response } from 'express';
+import { AuthRequest } from '../middleware/auth.middleware';
+import { asyncHandler, ForbiddenError, NotFoundError } from '../middleware/error.middleware';
 import { AdaptationService } from '../services/adaptation.service';
-import { prisma } from '../config/db';
+import { LearnerService } from '../services/learner.service';
+import { RecommendationExplanationModel } from '../models';
+import { isValidObjectId } from '../utils/mongoHelpers';
 
 export class RecommendationController {
-  static async getRecommendationForStudent(req: Request, res: Response) {
-    try {
-      const { studentId } = req.params;
-      const engineType = (req.query.engine as any) || 'ML_ADAPTIVE';
-
-      const recommendation = await AdaptationService.getRecommendation(studentId, engineType);
-      return res.status(200).json(recommendation);
-    } catch (err: any) {
-      return res.status(500).json({ error: err.message || 'Failed to fetch recommendation' });
-    }
-  }
-
-  static async getExplanationById(req: Request, res: Response) {
-    try {
-      const { id } = req.params;
-      const explanation = await prisma.recommendationExplanation.findFirst({
-        where: {
-          OR: [{ id }, { recommendationId: id }],
-        },
-        include: {
-          recommendation: true,
-        },
-      });
-
-      if (!explanation) {
-        return res.status(404).json({ error: 'Explanation not found' });
+  static getRecommendationForStudent = asyncHandler(async (req: AuthRequest, res: Response) => {
+    const { studentId } = req.params;
+    if (req.user?.role === 'RESEARCHER') {
+      const profile = await LearnerService.resolveStudentProfile(studentId);
+      if (!profile.researchConsentOptIn) {
+        throw new ForbiddenError('Learner has not opted into anonymized research inspection');
       }
-
-      return res.status(200).json({
-        ...explanation,
-        featureImportances: JSON.parse(explanation.featureImportances),
-        SHAPValues: JSON.parse(explanation.SHAPValues),
-        observedData: JSON.parse(explanation.observedData),
-      });
-    } catch (err: any) {
-      return res.status(500).json({ error: err.message || 'Failed to fetch explanation' });
     }
-  }
+    const engineType = ((req.query.engine as string) || 'ML_ADAPTIVE').toUpperCase() as
+      | 'NON_ADAPTIVE'
+      | 'RULE_BASED'
+      | 'ML_ADAPTIVE';
+
+    const recommendation = await AdaptationService.getRecommendation(studentId, engineType);
+    res.status(200).json(recommendation);
+  });
+
+  static getExplanationById = asyncHandler(async (req: Request, res: Response) => {
+    const { id } = req.params;
+    if (!isValidObjectId(id)) {
+      throw new NotFoundError('Invalid explanation identifier');
+    }
+
+    const explanation = await RecommendationExplanationModel.findOne({
+      $or: [{ _id: id }, { recommendationId: id }],
+    })
+      .populate('recommendationId')
+      .lean();
+
+    if (!explanation) {
+      throw new NotFoundError('Recommendation explanation not found');
+    }
+
+    res.status(200).json(explanation);
+  });
 }

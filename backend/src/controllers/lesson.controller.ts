@@ -1,198 +1,254 @@
 import { Request, Response } from 'express';
-import { prisma } from '../config/db';
-import { ALL_FALLBACK_LESSONS, getFallbackLesson } from '../config/fallbackLessons';
+import { AuthRequest } from '../middleware/auth.middleware';
+import { asyncHandler, NotFoundError } from '../middleware/error.middleware';
+import { CourseModel, LearnerStateModel, LessonModel, QuestionModel } from '../models';
+import { LearnerService } from '../services/learner.service';
+import { predictReadability } from '../services/mlService';
+import { formatPaginatedResult, isValidObjectId, notDeleted, parsePagination } from '../utils/mongoHelpers';
+import { recordAuditLog } from '../utils/audit';
 
 export class LessonController {
-  static async getAllCourses(req: Request, res: Response) {
-    try {
-      let courses = await prisma.course.findMany({
-        include: {
-          lessons: {
-            orderBy: { order: 'asc' },
-            include: { questions: true },
-          },
-        },
-      });
+  static getAllCourses = asyncHandler(async (req: Request, res: Response) => {
+    const { page, limit, skip } = parsePagination(req.query.page, req.query.limit);
+    const query = { ...notDeleted, isPublished: true };
+    const [courses, total] = await Promise.all([
+      CourseModel.find(query).sort({ createdAt: 1 }).skip(skip).limit(limit).lean(),
+      CourseModel.countDocuments(query),
+    ]);
 
-      if (!courses || courses.length === 0) {
-        // Group fallback lessons into structured courses
-        const langLessons = ALL_FALLBACK_LESSONS.filter((l) => l.course.category === 'Language Arts' || l.course.category === 'History & Physics' || l.course.category === 'Astronomy');
-        const sciLessons = ALL_FALLBACK_LESSONS.filter((l) => l.course.category === 'Science & Nature' || l.course.category === 'Marine Biology' || l.course.category === 'Geology');
+    const lessons = await LessonModel.find({
+      courseId: { $in: courses.map((c: any) => c._id) },
+      ...notDeleted,
+    })
+      .sort({ order: 1 })
+      .lean();
 
-        courses = [
-          {
-            id: '6c25cff9-89ca-4bf6-b7fa-e49b60baf0c1',
-            title: 'Reading, Inventions & Vocabulary Essentials',
-            category: 'Language Arts & Discovery',
-            icon: 'BookOpen',
-            description: 'Interactive multimodal chapters designed for dyslexic readers to boost decoding, comprehension, and vocabulary.',
-            createdAt: new Date(),
-            lessons: langLessons,
-          } as any,
-          {
-            id: '94d8a789-2188-4508-8cf0-4619f8364305',
-            title: 'Scientific Concepts, Oceans & Space Systems',
-            category: 'Science, Nature & Space',
-            icon: 'Microscope',
-            description: 'Visual and auditory STEM chapters breaking complex natural ecosystems, galaxies, and geology into clear, manageable concepts.',
-            createdAt: new Date(),
-            lessons: sciLessons,
-          } as any,
-        ];
-      }
+    const mapped = courses.map((c: any) => ({
+      ...c,
+      id: c._id.toString(),
+      lessons: lessons
+        .filter((l: any) => l.courseId.toString() === c._id.toString())
+        .map((l: any) => ({ ...l, id: l._id.toString() })),
+    }));
 
-      return res.status(200).json(courses);
-    } catch (err: any) {
-      console.warn('Database error in getAllCourses, returning fallback courses:', err);
-      const langLessons = ALL_FALLBACK_LESSONS.filter((l) => l.course.category === 'Language Arts' || l.course.category === 'History & Physics' || l.course.category === 'Astronomy');
-      const sciLessons = ALL_FALLBACK_LESSONS.filter((l) => l.course.category === 'Science & Nature' || l.course.category === 'Marine Biology' || l.course.category === 'Geology');
+    res.status(200).json(formatPaginatedResult(mapped, total, page, limit));
+  });
 
-      return res.status(200).json([
-        {
-          id: '6c25cff9-89ca-4bf6-b7fa-e49b60baf0c1',
-          title: 'Reading, Inventions & Vocabulary Essentials',
-          category: 'Language Arts & Discovery',
-          icon: 'BookOpen',
-          description: 'Interactive multimodal chapters designed for dyslexic readers to boost decoding, comprehension, and vocabulary.',
-          createdAt: new Date(),
-          lessons: langLessons,
-        },
-        {
-          id: '94d8a789-2188-4508-8cf0-4619f8364305',
-          title: 'Scientific Concepts, Oceans & Space Systems',
-          category: 'Science, Nature & Space',
-          icon: 'Microscope',
-          description: 'Visual and auditory STEM chapters breaking complex natural ecosystems, galaxies, and geology into clear, manageable concepts.',
-          createdAt: new Date(),
-          lessons: sciLessons,
-        },
-      ]);
+  static getAllLessons = asyncHandler(async (req: Request, res: Response) => {
+    const { page, limit, skip } = parsePagination(req.query.page, req.query.limit, 100);
+    const filter: Record<string, unknown> = { ...notDeleted };
+
+    if (req.query.difficulty) {
+      filter.difficulty = String(req.query.difficulty).toUpperCase();
     }
-  }
-
-  static async getAllLessons(req: Request, res: Response) {
-    try {
-      let lessons = await prisma.lesson.findMany({
-        orderBy: { order: 'asc' },
-        include: {
-          course: true,
-          questions: true,
-        },
-      });
-
-      if (!lessons || lessons.length === 0) {
-        lessons = ALL_FALLBACK_LESSONS as any;
-      }
-
-      return res.status(200).json(lessons);
-    } catch (err: any) {
-      console.warn('Database error in getAllLessons, returning fallback lessons:', err);
-      return res.status(200).json(ALL_FALLBACK_LESSONS);
+    if (req.query.isAIGenerated !== undefined) {
+      filter.isAIGenerated = req.query.isAIGenerated === 'true';
     }
-  }
-
-  static async getLessonById(req: Request, res: Response) {
-    try {
-      let lesson = await prisma.lesson.findUnique({
-        where: { id: req.params.id },
-        include: {
-          course: true,
-          questions: true,
-        },
-      });
-
-      if (!lesson) {
-        const orderMatch = req.params.id.match(/^(?:lesson|chapter)-?(\d+)$/i);
-        if (orderMatch) {
-          const orderNum = parseInt(orderMatch[1], 10);
-          lesson = await prisma.lesson.findFirst({
-            where: { order: orderNum },
-            include: {
-              course: true,
-              questions: true,
-            },
-          });
-        }
-      }
-
-      const activeLesson: any = lesson || getFallbackLesson(req.params.id);
-
-      // Check if studentId or difficulty was requested for adaptive question filtering
-      let targetDifficulty = (req.query.difficulty as string)?.toUpperCase();
-
-      if (!targetDifficulty && req.query.studentId) {
-        const studentProfile = await prisma.studentProfile.findFirst({
-          where: {
-            OR: [
-              { id: req.query.studentId as string },
-              { userId: req.query.studentId as string },
-            ],
-          },
-          include: { learnerState: true },
-        });
-
-        if (studentProfile?.learnerState?.currentDifficulty) {
-          targetDifficulty = studentProfile.learnerState.currentDifficulty.toUpperCase();
-        }
-      }
-
-      // Adapt question ordering: questions matching the student's level come first
-      let questionsList = activeLesson.questions || [];
-      if (targetDifficulty) {
-        const matched = questionsList.filter((q: any) => q.difficulty?.toUpperCase() === targetDifficulty);
-        const others = questionsList.filter((q: any) => q.difficulty?.toUpperCase() !== targetDifficulty);
-        questionsList = [...matched, ...others];
-      }
-
-      // Parse JSON string options for each question
-      const formattedLesson = {
-        ...activeLesson,
-        targetDifficulty: targetDifficulty || activeLesson.difficulty,
-        questions: questionsList.map((q: any) => ({
-          ...q,
-          options: typeof q.options === 'string' ? JSON.parse(q.options) : q.options,
-        })),
-      };
-
-      return res.status(200).json(formattedLesson);
-    } catch (err: any) {
-      console.warn('Database error in getLessonById, returning fallback lesson:', err);
-      return res.status(200).json(getFallbackLesson(req.params.id));
+    if (req.query.search) {
+      const q = String(req.query.search).trim();
+      filter.$or = [
+        { title: { $regex: q, $options: 'i' } },
+        { summary: { $regex: q, $options: 'i' } },
+      ];
     }
-  }
 
-  static async createLesson(req: Request, res: Response) {
-    try {
-      const { courseId, title, summary, content, simplifiedContent, audioUrl, difficulty, order, questions } = req.body;
+    const [lessons, total] = await Promise.all([
+      LessonModel.find(filter)
+        .populate('courseId', 'title category icon slug')
+        .sort({ order: 1, createdAt: 1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      LessonModel.countDocuments(filter),
+    ]);
 
-      const lesson = await prisma.lesson.create({
-        data: {
-          courseId,
-          title,
-          summary,
-          content,
-          simplifiedContent: simplifiedContent || content,
-          audioUrl,
-          difficulty: difficulty || 'MEDIUM',
-          order: order || 1,
-          questions: questions ? {
-            create: questions.map((q: any) => ({
-              questionText: q.questionText,
-              options: JSON.stringify(q.options),
-              correctAnswer: q.correctAnswer,
-              explanation: q.explanation,
-              simplifiedExplanation: q.simplifiedExplanation || q.explanation,
-              difficulty: q.difficulty || 'MEDIUM',
-              concept: q.concept || 'Reading Comprehension',
-            })),
-          } : undefined,
-        },
-        include: { questions: true },
-      });
+    const lessonIds = lessons.map((l: any) => l._id);
+    const questions = await QuestionModel.find({
+      lessonId: { $in: lessonIds },
+      ...notDeleted,
+    }).lean();
 
-      return res.status(201).json(lesson);
-    } catch (err: any) {
-      return res.status(400).json({ error: err.message || 'Failed to create lesson' });
+    const mapped = lessons.map((l: any) => ({
+      ...l,
+      id: l._id.toString(),
+      course: l.courseId
+        ? {
+            id: l.courseId._id?.toString(),
+            title: l.courseId.title,
+            category: l.courseId.category,
+            icon: l.courseId.icon,
+          }
+        : undefined,
+      questions: questions
+        .filter((q: any) => q.lessonId.toString() === l._id.toString())
+        .map((q: any) => ({ ...q, id: q._id.toString() })),
+    }));
+
+    res.status(200).json(formatPaginatedResult(mapped, total, page, limit));
+  });
+
+  static getLessonById = asyncHandler(async (req: Request, res: Response) => {
+    const rawId = req.params.id.trim();
+    let lesson: any = null;
+
+    if (isValidObjectId(rawId)) {
+      lesson = await LessonModel.findOne({ _id: rawId, ...notDeleted })
+        .populate('courseId', 'title category icon slug')
+        .lean();
     }
-  }
+    if (!lesson) {
+      lesson = await LessonModel.findOne({ slug: rawId.toLowerCase(), ...notDeleted })
+        .populate('courseId', 'title category icon slug')
+        .lean();
+    }
+    if (!lesson) {
+      const orderMatch = rawId.match(/^(?:lesson|chapter)-?(\d+)$/i);
+      if (orderMatch) {
+        lesson = await LessonModel.findOne({
+          order: parseInt(orderMatch[1], 10),
+          ...notDeleted,
+        })
+          .populate('courseId', 'title category icon slug')
+          .lean();
+      }
+    }
+
+    if (!lesson) {
+      throw new NotFoundError(`Lesson '${rawId}' not found`);
+    }
+
+    let targetDifficulty = req.query.difficulty
+      ? String(req.query.difficulty).toUpperCase()
+      : undefined;
+
+    if (!targetDifficulty && req.query.studentId) {
+      try {
+        const profile = await LearnerService.resolveStudentProfile(String(req.query.studentId));
+        const ls = await LearnerStateModel.findOne({ studentId: profile._id }).lean();
+        if (ls?.currentDifficulty) targetDifficulty = ls.currentDifficulty;
+      } catch {
+        // Ignore invalid optional studentId query param
+      }
+    }
+
+    let questions = await QuestionModel.find({ lessonId: lesson._id, ...notDeleted }).lean();
+    if (targetDifficulty) {
+      const matched = questions.filter((q: any) => q.difficulty === targetDifficulty);
+      const others = questions.filter((q: any) => q.difficulty !== targetDifficulty);
+      questions = [...matched, ...others];
+    }
+
+    res.status(200).json({
+      ...lesson,
+      id: lesson._id.toString(),
+      course: lesson.courseId
+        ? {
+            id: lesson.courseId._id?.toString(),
+            title: lesson.courseId.title,
+            category: lesson.courseId.category,
+            icon: lesson.courseId.icon,
+          }
+        : undefined,
+      targetDifficulty: targetDifficulty || lesson.difficulty,
+      questions: questions.map((q: any) => ({ ...q, id: q._id.toString() })),
+    });
+  });
+
+  static createLesson = asyncHandler(async (req: AuthRequest, res: Response) => {
+    const {
+      courseId,
+      title,
+      summary,
+      content,
+      simplifiedContent,
+      vocabularyGlossary,
+      difficulty,
+      order,
+      questions,
+    } = req.body;
+
+    let courseDoc = courseId && isValidObjectId(courseId) ? await CourseModel.findById(courseId) : null;
+    if (!courseDoc) {
+      courseDoc = await CourseModel.findOne({ ...notDeleted });
+    }
+    if (!courseDoc) {
+      throw new NotFoundError('No course available for lesson assignment');
+    }
+
+    const total = await LessonModel.countDocuments({});
+    const lessonOrder = order || total + 1;
+    const slug = `lesson-${lessonOrder}-${Date.now().toString(36)}`;
+    const readability = await predictReadability(content);
+
+    const lesson = await LessonModel.create({
+      courseId: courseDoc._id,
+      slug,
+      title,
+      summary,
+      content,
+      simplifiedContent: simplifiedContent || content,
+      vocabularyGlossary: vocabularyGlossary || [],
+      difficulty: difficulty || readability.suggested_difficulty || 'MEDIUM',
+      estimatedReadabilityScore: readability.predicted_bt_easiness ?? null,
+      order: lessonOrder,
+      createdByUserId: req.user?.id || null,
+    });
+
+    let createdQuestions: any[] = [];
+    if (Array.isArray(questions) && questions.length > 0) {
+      createdQuestions = await QuestionModel.insertMany(
+        questions.map((q: any) => ({
+          lessonId: lesson._id,
+          questionText: q.questionText,
+          options: q.options,
+          correctAnswer: q.correctAnswer,
+          explanation: q.explanation,
+          simplifiedExplanation: q.simplifiedExplanation || q.explanation,
+          difficulty: q.difficulty || difficulty || 'MEDIUM',
+          concept: q.concept || 'Reading Comprehension',
+        }))
+      );
+    }
+
+    await recordAuditLog({
+      actorUserId: req.user?.id || null,
+      actorRole: req.user?.role || 'TEACHER',
+      action: 'LESSON_CREATED',
+      targetCollection: 'lessons',
+      targetId: lesson._id.toString(),
+      ipAddress: req.ip,
+      metadata: { title },
+    });
+
+    res.status(201).json({
+      ...lesson.toObject(),
+      id: lesson._id.toString(),
+      questions: createdQuestions.map((q) => ({ ...q.toObject(), id: q._id.toString() })),
+    });
+  });
+
+  static softDeleteLesson = asyncHandler(async (req: AuthRequest, res: Response) => {
+    const lesson = await LessonModel.findOneAndUpdate(
+      { _id: req.params.id, ...notDeleted },
+      { $set: { deletedAt: new Date() } },
+      { returnDocument: 'after' }
+    );
+    if (!lesson) throw new NotFoundError('Lesson not found');
+
+    await QuestionModel.updateMany(
+      { lessonId: lesson._id },
+      { $set: { deletedAt: new Date() } }
+    );
+
+    await recordAuditLog({
+      actorUserId: req.user?.id || null,
+      actorRole: req.user?.role || 'TEACHER',
+      action: 'LESSON_SOFT_DELETED',
+      targetCollection: 'lessons',
+      targetId: lesson._id.toString(),
+      ipAddress: req.ip,
+    });
+
+    res.status(200).json({ status: 'deleted', id: lesson._id.toString() });
+  });
 }

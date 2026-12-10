@@ -27,6 +27,9 @@ build/
 *.db-journal
 *.sqlite
 *.sqlite3
+backend/.mongodb-data/
+ml-service/mlruns/
+ml-service/data/external/
 
 # Python & Virtual Environments
 __pycache__/
@@ -54,3 +57,11 @@ ehthumbs.db
 
 .vercel
 .env*
+
+# MLflow, External Clear Repo & Test Artifacts
+ml-service/mlruns/
+ml-service/models/versions/
+ml-service/data/external/clear_repo/
+ml-service/.pytest_cache/
+frontend/playwright-report/
+frontend/test-results/
