@@ -11,6 +11,9 @@
   },
   "dependencies": {
     "@clerk/nextjs": "^6.39.12",
+    "@fontsource-variable/gabarito": "^5.3.1",
+    "@fontsource-variable/lexend": "^5.3.1",
+    "@fontsource/kalam": "^5.3.1",
     "@gsap/react": "^2.1.2",
     "@react-three/fiber": "^8.18.0",
     "axios": "^1.6.7",

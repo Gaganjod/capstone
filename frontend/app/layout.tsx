@@ -1,27 +1,37 @@
 import type { Metadata } from 'next';
-import { Gabarito, Kalam, Lexend } from 'next/font/google';
+import localFont from 'next/font/local';
 import './globals.css';
 import { AccessibilityProvider } from '../context/AccessibilityContext';
 import { AuthProvider } from '../context/AuthContext';
 import { ClerkBridgeProvider, ClerkSessionSync } from '../components/auth/ClerkAuthBridge';
 
-const gabarito = Gabarito({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700', '800'],
+const gabarito = localFont({
+  src: '../node_modules/@fontsource-variable/gabarito/files/gabarito-latin-wght-normal.woff2',
+  weight: '400 900',
   variable: '--font-display',
   display: 'swap',
 });
 
-const kalam = Kalam({
-  subsets: ['latin'],
-  weight: ['400', '700'],
+const kalam = localFont({
+  src: [
+    {
+      path: '../node_modules/@fontsource/kalam/files/kalam-latin-400-normal.woff2',
+      weight: '400',
+      style: 'normal',
+    },
+    {
+      path: '../node_modules/@fontsource/kalam/files/kalam-latin-700-normal.woff2',
+      weight: '700',
+      style: 'normal',
+    },
+  ],
   variable: '--font-kalam',
   display: 'swap',
 });
 
-const lexend = Lexend({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
+const lexend = localFont({
+  src: '../node_modules/@fontsource-variable/lexend/files/lexend-latin-wght-normal.woff2',
+  weight: '100 900',
   variable: '--font-lexend',
   display: 'swap',
 });
