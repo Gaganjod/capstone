@@ -1,0 +1,22 @@
+{
+  "version_tag": "perf-20261210T161305",
+  "ml_task": "PERFORMANCE_PREDICTION",
+  "model_backend": "xgboost",
+  "split_type": "chronological_forward_split",
+  "contains_simulated_data": true,
+  "train_size": 234,
+  "test_size": 117,
+  "mae": 3.5297,
+  "rmse": 4.3495,
+  "r2": 0.9186,
+  "feature_importances": {
+    "readingAccuracy": 0.3569,
+    "comprehensionScore": 0.0088,
+    "averageResponseTime": 0.0065,
+    "errorRate": 0.0093,
+    "audioPerformance": 0.0123,
+    "textPerformance": 0.023,
+    "recentPerformance": 0.5832
+  },
+  "trained_at": "2026-12-10T16:13:05.561934+00:00"
+}

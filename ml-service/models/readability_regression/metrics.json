@@ -1,0 +1,45 @@
+{
+  "version_tag": "read-20261210T161305",
+  "ml_task": "READABILITY_REGRESSION",
+  "model_backend": "random_forest",
+  "split_type": "kfold_cv_80_20_holdout",
+  "dataset_source": "CLEAR Corpus (CommonLit Ease of Readability)",
+  "license": "CC BY-NC-SA 4.0",
+  "contains_simulated_data": false,
+  "train_size": 960,
+  "test_size": 240,
+  "mae": 0.6634,
+  "rmse": 0.8735,
+  "r2": 0.32,
+  "cv_mean": 0.3705,
+  "cv_std": 0.038,
+  "model_benchmarks": {
+    "xgboost": {
+      "cv_r2_mean": 0.3541,
+      "cv_r2_std": 0.0324
+    },
+    "gbc": {
+      "cv_r2_mean": 0.3356,
+      "cv_r2_std": 0.0433
+    },
+    "random_forest": {
+      "cv_r2_mean": 0.3705,
+      "cv_r2_std": 0.038
+    }
+  },
+  "feature_importances": {
+    "word_count": 0.0778,
+    "sentence_count": 0.0158,
+    "paragraph_count": 0.0218,
+    "avg_word_length": 0.0492,
+    "avg_sentence_length": 0.0437,
+    "long_word_ratio": 0.0687,
+    "short_word_ratio": 0.1092,
+    "syllables_per_word": 0.047,
+    "polysyllable_ratio": 0.1391,
+    "type_token_ratio": 0.0954,
+    "comma_per_sentence": 0.0484,
+    "fk_grade_intrinsic": 0.284
+  },
+  "trained_at": "2026-12-10T16:13:08.759854+00:00"
+}

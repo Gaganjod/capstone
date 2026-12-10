@@ -1,0 +1,62 @@
+{
+  "version_tag": "moda-20261210T161303",
+  "ml_task": "MODALITY_CLASSIFICATION",
+  "model_backend": "xgboost",
+  "split_type": "participant_group_kfold",
+  "contains_simulated_data": true,
+  "real_records": 13,
+  "simulated_records": 228,
+  "unique_participants": 70,
+  "train_size": 203,
+  "test_size": 38,
+  "test_accuracy": 0.8684,
+  "precision_macro": 0.8377,
+  "recall_macro": 0.8148,
+  "f1_macro": 0.8141,
+  "roc_auc": 0.9215,
+  "calibration_brier": 0.194,
+  "cv_mean": 0.8862,
+  "cv_std": 0.0517,
+  "confusion_matrix": [
+    [
+      8,
+      0,
+      1
+    ],
+    [
+      0,
+      20,
+      0
+    ],
+    [
+      3,
+      1,
+      5
+    ]
+  ],
+  "class_distribution": {
+    "0": 55,
+    "1": 134,
+    "2": 52
+  },
+  "subgroup_performance": {
+    "reading_lt_65": {
+      "count": 13,
+      "accuracy": 1.0
+    },
+    "reading_gte_65": {
+      "count": 25,
+      "accuracy": 0.8
+    }
+  },
+  "feature_importances": {
+    "readingAccuracy": 0.1964,
+    "comprehensionScore": 0.04,
+    "averageResponseTime": 0.0472,
+    "errorRate": 0.0586,
+    "audioPerformance": 0.168,
+    "textPerformance": 0.3208,
+    "recentPerformance": 0.1691
+  },
+  "trained_at": "2026-12-10T16:13:04.368864+00:00"
+}
