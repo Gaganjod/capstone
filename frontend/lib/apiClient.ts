@@ -108,6 +108,12 @@ export const apiClient = {
   // Auth & Privacy
   login: (email: string, password: string) =>
     apiRequest('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }, false),
+  exchangeClerkToken: (clerkToken: string, meta: Record<string, unknown> = {}) =>
+    apiRequest(
+      '/auth/clerk-exchange',
+      { method: 'POST', body: JSON.stringify({ clerkToken, ...meta }) },
+      false
+    ),
   register: (payload: Record<string, unknown>) =>
     apiRequest('/auth/register', { method: 'POST', body: JSON.stringify(payload) }, false),
   me: () => apiRequest('/auth/me'),

@@ -26,6 +26,7 @@ import { useGSAP } from '@gsap/react';
 import { useAuth } from '../../context/AuthContext';
 import { useAccessibility } from '../../context/AccessibilityContext';
 import { BrandWordmark } from '../ui/BrandMark';
+import { ClerkNavbarButton } from '../auth/ClerkAuthBridge';
 import { gsap, prefersReducedMotion } from '../../lib/gsapSystem';
 
 type MenuKey = 'platform' | 'research' | 'educators' | 'about';
@@ -385,6 +386,7 @@ export const Navbar: React.FC = () => {
 
             {isAuthenticated && user ? (
               <div className="hidden sm:flex items-center gap-2">
+                <ClerkNavbarButton />
                 <Link
                   href={dashboardHref}
                   className="inline-flex items-center gap-2 pl-4 pr-2 py-1.5 rounded-full bg-[#17233D] dark:bg-[#FFFDF8] text-[#FFFDF8] dark:text-[#17233D] text-xs font-bold shadow-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#536FD9]"

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   registerSchema,
+  clerkExchangeSchema,
   assessmentSubmitSchema,
   createLessonSchema,
   accessibilityUpdateSchema,
@@ -98,4 +99,29 @@ test('mongoHelpers pagination, bounded arrays, and ObjectId checks behave safely
   assert.deepEqual(boundArray([1, 2, 3, 4, 5], 3), [1, 2, 3]);
   assert.equal(isValidObjectId('65f0a1b2c3d4e5f6a7b8c9d0'), true);
   assert.equal(isValidObjectId('lesson-1'), false);
+});
+
+test('clerkExchangeSchema validates Clerk token payload and rejects short/invalid tokens', () => {
+  const valid = clerkExchangeSchema.parse({
+    clerkToken: 'header.payload_with_sufficient_length.signature',
+    role: 'STUDENT',
+    email: 'learner@adaptlearn.ai',
+    name: 'Alex Learner',
+  });
+  assert.equal(valid.role, 'STUDENT');
+  assert.equal(valid.email, 'learner@adaptlearn.ai');
+
+  assert.throws(() =>
+    clerkExchangeSchema.parse({
+      clerkToken: 'too-short',
+      role: 'STUDENT',
+    })
+  );
+
+  assert.throws(() =>
+    clerkExchangeSchema.parse({
+      clerkToken: 'header.payload_with_sufficient_length.signature',
+      role: 'ADMIN',
+    })
+  );
 });

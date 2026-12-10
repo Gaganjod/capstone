@@ -24,6 +24,15 @@ export class AuthController {
     res.status(200).json(result);
   });
 
+  static clerkExchange = asyncHandler(async (req: Request, res: Response) => {
+    const result = await AuthService.exchangeClerkSession({
+      ...req.body,
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+    res.status(200).json(result);
+  });
+
   static refresh = asyncHandler(async (req: Request, res: Response) => {
     const result = await AuthService.refreshAccessToken(
       req.body.refreshToken,

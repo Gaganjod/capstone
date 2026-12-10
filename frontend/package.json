@@ -10,6 +10,7 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@clerk/nextjs": "^6.39.12",
     "@gsap/react": "^2.1.2",
     "@react-three/fiber": "^8.18.0",
     "axios": "^1.6.7",

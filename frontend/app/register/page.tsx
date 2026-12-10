@@ -9,6 +9,7 @@ import { Navbar } from '../../components/Navbar';
 import { Footer } from '../../components/Footer';
 import { AccessibilityToolbar } from '../../components/AccessibilityToolbar';
 import { useAuth } from '../../context/AuthContext';
+import { ClerkSignUpCard } from '../../components/auth/ClerkAuthBridge';
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -100,7 +101,12 @@ export default function RegisterPage() {
             <div className="grid grid-cols-2 gap-2 p-1 bg-ivory-200 dark:bg-navy-800 rounded-xl text-xs font-bold">
               <button
                 type="button"
-                onClick={() => setRole('STUDENT')}
+                onClick={() => {
+                  setRole('STUDENT');
+                  if (typeof window !== 'undefined') {
+                    sessionStorage.setItem('adaptlearn_clerk_pending_role', 'STUDENT');
+                  }
+                }}
                 className={`py-2 rounded-lg transition-all ${
                   role === 'STUDENT'
                     ? 'bg-white dark:bg-navy-900 text-brand-700 dark:text-brand-300 shadow-xs'
@@ -111,7 +117,12 @@ export default function RegisterPage() {
               </button>
               <button
                 type="button"
-                onClick={() => setRole('TEACHER')}
+                onClick={() => {
+                  setRole('TEACHER');
+                  if (typeof window !== 'undefined') {
+                    sessionStorage.setItem('adaptlearn_clerk_pending_role', 'TEACHER');
+                  }
+                }}
                 className={`py-2 rounded-lg transition-all ${
                   role === 'TEACHER'
                     ? 'bg-white dark:bg-navy-900 text-brand-700 dark:text-brand-300 shadow-xs'
@@ -120,6 +131,11 @@ export default function RegisterPage() {
               >
                 I am an Educator
               </button>
+            </div>
+
+            <div className="space-y-2 pb-4 border-b border-ivory-300 dark:border-navy-700">
+              <span className="text-xs font-bold block">Quick Social / Email Registration via Clerk</span>
+              <ClerkSignUpCard />
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-4">

@@ -9,6 +9,7 @@ import { Navbar } from '../../components/Navbar';
 import { Footer } from '../../components/Footer';
 import { AccessibilityToolbar } from '../../components/AccessibilityToolbar';
 import { useAuth } from '../../context/AuthContext';
+import { ClerkSignInCard } from '../../components/auth/ClerkAuthBridge';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -16,6 +17,7 @@ export default function LoginPage() {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [clerkRole, setClerkRole] = useState<'STUDENT' | 'TEACHER'>('STUDENT');
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
@@ -166,6 +168,31 @@ export default function LoginPage() {
               <Link href="/forgot-password" className="text-brand-600 dark:text-[#E7CB62] font-bold hover:underline">
                 Forgot password?
               </Link>
+            </div>
+
+            {/* Clerk Auth Panel */}
+            <div className="pt-4 border-t border-ivory-300 dark:border-navy-700 space-y-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-[#17233D] dark:text-[#FFFDF8]">
+                  Or Sign In with Clerk (Google / Email Code)
+                </span>
+                <select
+                  aria-label="Role for first-time Clerk sign in"
+                  value={clerkRole}
+                  onChange={(e) => {
+                    const r = e.target.value as 'STUDENT' | 'TEACHER';
+                    setClerkRole(r);
+                    if (typeof window !== 'undefined') {
+                      sessionStorage.setItem('adaptlearn_clerk_pending_role', r);
+                    }
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-[#F7F3E9] dark:bg-[#10182C] border border-[#DDD4BF] dark:border-[#2C3D63] font-bold text-[11px]"
+                >
+                  <option value="STUDENT">Student Role</option>
+                  <option value="TEACHER">Educator Role</option>
+                </select>
+              </div>
+              <ClerkSignInCard />
             </div>
           </div>
         </div>

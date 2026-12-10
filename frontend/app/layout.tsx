@@ -3,6 +3,7 @@ import { Gabarito, Kalam, Lexend } from 'next/font/google';
 import './globals.css';
 import { AccessibilityProvider } from '../context/AccessibilityContext';
 import { AuthProvider } from '../context/AuthContext';
+import { ClerkBridgeProvider, ClerkSessionSync } from '../components/auth/ClerkAuthBridge';
 
 const gabarito = Gabarito({
   subsets: ['latin'],
@@ -68,9 +69,12 @@ export default function RootLayout({
       className={`${gabarito.variable} ${kalam.variable} ${lexend.variable}`}
     >
       <body className="antialiased selection:bg-[#E7CB62]/60 selection:text-[#17233D]">
-        <AuthProvider>
-          <AccessibilityProvider>{children}</AccessibilityProvider>
-        </AuthProvider>
+        <ClerkBridgeProvider>
+          <AuthProvider>
+            <ClerkSessionSync />
+            <AccessibilityProvider>{children}</AccessibilityProvider>
+          </AuthProvider>
+        </ClerkBridgeProvider>
       </body>
     </html>
   );

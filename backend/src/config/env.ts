@@ -18,6 +18,10 @@ export const ENV = {
   JWT_REFRESH_EXPIRES_IN: process.env.JWT_REFRESH_EXPIRES_IN || '14d',
   ML_SERVICE_URL: process.env.ML_SERVICE_URL || 'http://127.0.0.1:8000',
   GEMINI_API_KEY: process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '',
+  CLERK_PUBLISHABLE_KEY:
+    process.env.CLERK_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY || '',
+  CLERK_SECRET_KEY: process.env.CLERK_SECRET_KEY || '',
+  CLERK_ISSUER: process.env.CLERK_ISSUER || '',
   CORS_ORIGINS: configuredOrigins.length > 0 ? configuredOrigins : defaultOrigins,
   LEGACY_SQLITE_URL: process.env.DATABASE_URL || 'file:./dev.db',
 };

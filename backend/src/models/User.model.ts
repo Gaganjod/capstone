@@ -11,9 +11,10 @@ export interface IRefreshSession {
 }
 
 export interface IUser extends Document {
+  clerkUserId?: string | null;
   name: string;
   email: string;
-  passwordHash: string;
+  passwordHash?: string | null;
   role: UserRole;
   consentAccepted: boolean;
   consentTimestamp?: Date | null;
@@ -39,6 +40,7 @@ const RefreshSessionSchema = new Schema<IRefreshSession>(
 
 const UserSchema = new Schema<IUser>(
   {
+    clerkUserId: { type: String, default: null },
     name: { type: String, required: true, trim: true, minlength: 2, maxlength: 120 },
     email: {
       type: String,
@@ -48,7 +50,7 @@ const UserSchema = new Schema<IUser>(
       trim: true,
       match: [/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'Invalid email address'],
     },
-    passwordHash: { type: String, required: true },
+    passwordHash: { type: String, required: false, default: null },
     role: {
       type: String,
       enum: ['STUDENT', 'TEACHER', 'RESEARCHER', 'ADMIN'],
@@ -79,5 +81,9 @@ const UserSchema = new Schema<IUser>(
 );
 
 UserSchema.index({ role: 1, deletedAt: 1 });
+UserSchema.index(
+  { clerkUserId: 1 },
+  { unique: true, partialFilterExpression: { clerkUserId: { $type: 'string' } } }
+);
 
 export const UserModel = mongoose.models.User || mongoose.model<IUser>('User', UserSchema);

@@ -56,6 +56,7 @@ ehthumbs.db
 [Dd]esktop.ini
 
 .vercel
+.clerk/
 .env*
 
 # MLflow, External Clear Repo & Test Artifacts

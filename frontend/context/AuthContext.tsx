@@ -23,6 +23,8 @@ interface AuthContextType {
   isLoading: boolean;
   login: (email: string, password: string) => Promise<AuthUser>;
   register: (payload: Record<string, unknown>) => Promise<AuthUser>;
+  completeExternalLogin: (data: { user: AuthUser; token: string; refreshToken?: string }) => AuthUser;
+  registerClerkSignOut: (fn: (() => Promise<void>) | null) => void;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
   isAuthenticated: boolean;
@@ -34,6 +36,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const clerkSignOutRef = React.useRef<(() => Promise<void>) | null>(null);
+
+  const registerClerkSignOut = useCallback((fn: (() => Promise<void>) | null) => {
+    clerkSignOutRef.current = fn;
+  }, []);
 
   const refreshUser = useCallback(async () => {
     const { token: storedToken } = getStoredTokens();
@@ -94,16 +101,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return data.user as AuthUser;
   };
 
+  const completeExternalLogin = useCallback(
+    (data: { user: AuthUser; token: string; refreshToken?: string }) => {
+      setStoredAuth(data.user, data.token, data.refreshToken);
+      setToken(data.token);
+      setUser(data.user);
+      return data.user;
+    },
+    []
+  );
+
   const logout = async () => {
     try {
       await apiClient.logout();
     } catch {
       // Clear local auth even if server session already expired
-    } finally {
-      clearStoredAuth();
-      setToken(null);
-      setUser(null);
     }
+    if (clerkSignOutRef.current) {
+      try {
+        await clerkSignOutRef.current();
+      } catch {
+        // Ignore Clerk sign-out error on fallback logout
+      }
+    }
+    clearStoredAuth();
+    setToken(null);
+    setUser(null);
   };
 
   return (
@@ -114,6 +137,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isLoading,
         login,
         register,
+        completeExternalLogin,
+        registerClerkSignOut,
         logout,
         refreshUser,
         isAuthenticated: !!user,

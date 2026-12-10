@@ -21,6 +21,15 @@ export const loginSchema = z.object({
   password: z.string().min(1),
 });
 
+export const clerkExchangeSchema = z.object({
+  clerkToken: z.string().min(20),
+  role: z.enum(['STUDENT', 'TEACHER', 'RESEARCHER']).optional(),
+  email: z.string().email().optional(),
+  name: z.string().min(1).max(120).optional(),
+  researchConsentOptIn: z.boolean().optional(),
+  speechRecognitionConsent: z.boolean().optional(),
+});
+
 export const refreshSchema = z.object({
   refreshToken: z.string().min(10),
 });

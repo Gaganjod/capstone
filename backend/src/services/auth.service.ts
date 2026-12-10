@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import axios from 'axios';
 import { ENV } from '../config/env';
 import { withOptionalTransaction } from '../config/mongo';
 import {
@@ -42,6 +43,100 @@ function signRefreshToken(user: { id: string; email: string; role: string }) {
     ENV.JWT_REFRESH_SECRET,
     { expiresIn: ENV.JWT_REFRESH_EXPIRES_IN as jwt.SignOptions['expiresIn'] }
   );
+}
+
+interface JwksCacheEntry {
+  fetchedAt: number;
+  keys: Record<string, any>[];
+}
+
+const jwksCache = new Map<string, JwksCacheEntry>();
+
+function resolveTrustedClerkIssuer(): string {
+  if (ENV.CLERK_ISSUER) {
+    return ENV.CLERK_ISSUER.replace(/\/+$/, '');
+  }
+  const pk = ENV.CLERK_PUBLISHABLE_KEY;
+  if (!pk) {
+    throw new UnauthorizedError(
+      'Clerk integration is not configured on backend (missing CLERK_PUBLISHABLE_KEY / CLERK_ISSUER)'
+    );
+  }
+  const encoded = pk.replace(/^pk_(test|live)_/, '');
+  const decodedHost = Buffer.from(encoded, 'base64')
+    .toString('utf8')
+    .replace(/\$$/, '')
+    .trim();
+  if (!decodedHost || decodedHost.includes('/') || decodedHost.includes(' ')) {
+    throw new UnauthorizedError('Malformed Clerk publishable key configuration');
+  }
+  return `https://${decodedHost}`;
+}
+
+async function verifyClerkJwtRS256(clerkToken: string): Promise<{
+  sub: string;
+  email?: string;
+  name?: string;
+}> {
+  const issuer = resolveTrustedClerkIssuer();
+  const decoded = jwt.decode(clerkToken, { complete: true }) as {
+    header?: { kid?: string; alg?: string };
+  } | null;
+
+  if (!decoded?.header?.kid || decoded.header.alg !== 'RS256') {
+    throw new UnauthorizedError('Invalid Clerk session token header');
+  }
+
+  const cached = jwksCache.get(issuer);
+  let keys: Record<string, any>[] = [];
+  if (cached && Date.now() - cached.fetchedAt < 10 * 60 * 1000) {
+    keys = cached.keys;
+  } else {
+    const jwksRes = await axios.get(`${issuer}/.well-known/jwks.json`, { timeout: 5000 });
+    keys = Array.isArray(jwksRes.data?.keys) ? jwksRes.data.keys : [];
+    jwksCache.set(issuer, { fetchedAt: Date.now(), keys });
+  }
+
+  const matchingJwk = keys.find((k) => k.kid === decoded.header!.kid);
+  if (!matchingJwk) {
+    throw new UnauthorizedError('Matching Clerk JWKS public key not found');
+  }
+
+  const publicKeyPem = crypto
+    .createPublicKey({ key: matchingJwk as any, format: 'jwk' })
+    .export({ type: 'spki', format: 'pem' });
+
+  const verified = jwt.verify(clerkToken, publicKeyPem, {
+    algorithms: ['RS256'],
+    issuer,
+  }) as { sub?: string; email?: string; name?: string };
+
+  if (!verified?.sub) {
+    throw new UnauthorizedError('Clerk token missing subject claim');
+  }
+
+  let email = verified.email;
+  let name = verified.name;
+
+  if ((!email || !name) && ENV.CLERK_SECRET_KEY) {
+    try {
+      const userRes = await axios.get(`https://api.clerk.com/v1/users/${encodeURIComponent(verified.sub)}`, {
+        headers: { Authorization: `Bearer ${ENV.CLERK_SECRET_KEY}` },
+        timeout: 4500,
+      });
+      const cu = userRes.data;
+      const primaryEmail = cu?.email_addresses?.find(
+        (e: any) => e.id === cu.primary_email_address_id
+      )?.email_address;
+      email = email || primaryEmail || cu?.email_addresses?.[0]?.email_address;
+      const full = [cu?.first_name, cu?.last_name].filter(Boolean).join(' ').trim();
+      name = name || full || cu?.username || undefined;
+    } catch {
+      // Fall back to client-supplied verified session hints if Clerk Backend API is unreachable
+    }
+  }
+
+  return { sub: verified.sub, email, name };
 }
 
 export class AuthService {
@@ -264,6 +359,12 @@ export class AuthService {
       throw new UnauthorizedError('Invalid email or password');
     }
 
+    if (!user.passwordHash) {
+      throw new UnauthorizedError(
+        'This account uses Clerk sign-in. Please continue with Clerk on the Sign In page.'
+      );
+    }
+
     const valid = await bcrypt.compare(data.password, user.passwordHash);
     if (!valid) {
       await recordAuditLog({
@@ -323,6 +424,150 @@ export class AuthService {
         role: user.role,
         studentId: studentProfile?._id.toString(),
         teacherId: teacherProfile?._id.toString(),
+      },
+      token,
+      refreshToken,
+    };
+  }
+
+  static async exchangeClerkSession(data: {
+    clerkToken: string;
+    role?: 'STUDENT' | 'TEACHER' | 'RESEARCHER';
+    email?: string;
+    name?: string;
+    researchConsentOptIn?: boolean;
+    speechRecognitionConsent?: boolean;
+    ipAddress?: string;
+    userAgent?: string;
+  }) {
+    const claims = await verifyClerkJwtRS256(data.clerkToken);
+    const resolvedEmail = (claims.email || data.email || `${claims.sub}@clerk.adaptlearn.local`)
+      .toLowerCase()
+      .trim();
+    const resolvedName = (claims.name || data.name || resolvedEmail.split('@')[0] || 'AdaptLearn Learner')
+      .trim()
+      .slice(0, 120);
+
+    let user = await UserModel.findOne({
+      $or: [{ clerkUserId: claims.sub }, { email: resolvedEmail }],
+      ...notDeleted,
+    });
+
+    let studentId: string | undefined;
+    let teacherId: string | undefined;
+
+    if (!user) {
+      const role = data.role === 'TEACHER' || data.role === 'RESEARCHER' ? data.role : 'STUDENT';
+      const created = await withOptionalTransaction(async (session) => {
+        const [newUser] = await UserModel.create(
+          [
+            {
+              clerkUserId: claims.sub,
+              name: resolvedName.length >= 2 ? resolvedName : 'AdaptLearn User',
+              email: resolvedEmail,
+              passwordHash: null,
+              role,
+              consentAccepted: true,
+              consentTimestamp: new Date(),
+              guardianConsentRequired: false,
+              guardianConsentVerified: true,
+              lastLoginAt: new Date(),
+            },
+          ],
+          { session }
+        );
+
+        let sid: string | undefined;
+        let tid: string | undefined;
+        if (role === 'STUDENT') {
+          const anonCode = `ANON-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+          const [sp] = await StudentProfileModel.create(
+            [
+              {
+                userId: newUser._id,
+                age: 14,
+                gradeLevel: 'Grade 6',
+                readingLevel: 'Intermediate',
+                dyslexiaSeverity: 'MODERATE',
+                anonymizedResearchId: anonCode,
+                researchConsentOptIn: Boolean(data.researchConsentOptIn),
+                speechRecognitionConsent: Boolean(data.speechRecognitionConsent),
+                guardianConsentStatus: 'NOT_REQUIRED',
+              },
+            ],
+            { session }
+          );
+          sid = sp._id.toString();
+
+          await LearnerStateModel.create([{ studentId: sp._id }], { session });
+          await AccessibilityPreferenceModel.create([{ studentId: sp._id }], { session });
+        } else if (role === 'TEACHER') {
+          const [tp] = await TeacherProfileModel.create(
+            [{ userId: newUser._id, school: 'AdaptLearn Partner School', department: 'Literacy' }],
+            { session }
+          );
+          tid = tp._id.toString();
+        }
+        return { newUser, sid, tid };
+      });
+
+      user = created.newUser;
+      studentId = created.sid;
+      teacherId = created.tid;
+    } else {
+      if (!user.clerkUserId) {
+        user.clerkUserId = claims.sub;
+        await user.save();
+      }
+      const [sp, tp] = await Promise.all([
+        StudentProfileModel.findOne({ userId: user._id, ...notDeleted }).select('_id'),
+        TeacherProfileModel.findOne({ userId: user._id, ...notDeleted }).select('_id'),
+      ]);
+      studentId = sp?._id?.toString();
+      teacherId = tp?._id?.toString();
+    }
+
+    const payload = { id: user!._id.toString(), email: user!.email, role: user!.role };
+    const token = signAccessToken(payload);
+    const refreshToken = signRefreshToken(payload);
+
+    await UserModel.updateOne(
+      { _id: user!._id },
+      {
+        $set: { lastLoginAt: new Date() },
+        $push: {
+          refreshSessions: {
+            $each: [
+              {
+                tokenHash: hashToken(refreshToken),
+                createdAt: new Date(),
+                expiresAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
+                userAgent: data.userAgent?.slice(0, 200),
+              },
+            ],
+            $slice: -5,
+          },
+        },
+      }
+    );
+
+    await recordAuditLog({
+      actorUserId: user!._id.toString(),
+      actorRole: user!.role,
+      action: 'CLERK_SESSION_EXCHANGED',
+      targetCollection: 'users',
+      targetId: user!._id.toString(),
+      ipAddress: data.ipAddress,
+    });
+
+    return {
+      user: {
+        id: user!._id.toString(),
+        name: user!.name,
+        email: user!.email,
+        role: user!.role,
+        studentId,
+        teacherId,
       },
       token,
       refreshToken,
